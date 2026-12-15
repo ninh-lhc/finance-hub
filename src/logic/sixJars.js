@@ -72,7 +72,7 @@ function jarSpending(transactions, goals, context, assignments, childCategory) {
   return totals;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions, goals, context, repayments, year, month, budgets = [] }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions, goals, context, repayments, year, month, budgets = [], salaryForBudget }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   let salary = 0;
   let childPaid = 0;
@@ -80,6 +80,7 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions, 
     if (row.type === 'INCOME' && row.category === 'Lương') salary += Number(row.amount || 0);
     if (row.type === 'EXPENSE' && row.category === settings.childCategory) childPaid += Number(row.amount || 0);
   }
+  salary = salaryForBudget ?? salary;
 
   const repaid = buildSalaryPicture({
     transactions, goals, repaid: repaymentTotal(repayments, { year, month }),

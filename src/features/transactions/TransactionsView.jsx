@@ -137,11 +137,20 @@ export default function TransactionsView(props) {
                      </div>
                   </div>
 
+                  {monthComparison?.ready && monthComparison.salaryByPeriod && (
+                    <section aria-label="So sánh lương theo kỳ" className="mb-4 rounded-2xl border border-slate-200 p-4">
+                      <h3 className="text-sm font-bold text-[#1B2559]">Lương theo kỳ</h3>
+                      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+                        <span>Kỳ này <strong>{monthComparison.salaryByPeriod.current > 0 ? utils.formatVND(monthComparison.salaryByPeriod.current) : 'Chưa ghi nhận'}</strong></span>
+                        <span>Kỳ trước <strong>{monthComparison.salaryByPeriod.previous > 0 ? utils.formatVND(monthComparison.salaryByPeriod.previous) : 'Chưa ghi nhận'}</strong></span>
+                      </div>
+                    </section>
+                  )}
                   {monthComparison?.ready && (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
                       <div className={`rounded-2xl px-4 py-4 text-left text-white bg-[#05CD99] shadow-sm ${filterType === 'INCOME' ? 'ring-2 ring-offset-2 ring-[#05CD99]' : ''}`}>
                         <button type="button" onClick={() => setFilterType('INCOME')} className="w-full text-left bg-transparent border-0 p-0 text-white">
-                          <p className="text-[11px] font-semibold text-white">Thu tháng này</p>
+                          <p className="text-[11px] font-semibold text-white">Thu theo ngày nhận</p>
                           <p className="text-xl font-black mt-1 tabular-nums">{utils.formatVND(monthComparison.income)}</p>
                         </button>
                         <p className="mt-2"><DeltaLabel light delta={monthComparison.incomeDelta} prefix={`so với T${monthComparison.previousMonth + 1}`} onClick={openPreviousMonth} /></p>

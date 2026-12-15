@@ -1,4 +1,5 @@
 import { buildSalaryPicture, isSalaryExpense, repaymentTotal, subtractFundedSpend, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
+import { salaryForMonth } from './salaryPeriods.js';
 
 const OPENING_BALANCE = 'Số dư đầu kỳ';
 const TRANSFER_IN = 'Chuyển khoản đến';
@@ -78,6 +79,7 @@ export function buildMonthComparison({
   repayments = [],
   outstandingBorrow,
   context,
+  salaryHistory,
 }) {
   const previous = previousPeriod(selectedYear, selectedMonth);
   const currentPicture = buildSalaryPicture({
@@ -146,6 +148,10 @@ export function buildMonthComparison({
   })).sort((left, right) => right.current - left.current || right.previous - left.previous);
 
   return {
+    salaryByPeriod: salaryHistory && {
+      current: salaryForMonth(salaryHistory, `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`),
+      previous: salaryForMonth(salaryHistory, `${previous.year}-${String(previous.month + 1).padStart(2, '0')}`),
+    },
     ready: Boolean(ready),
     previousMonth: previous.month,
     previousYear: previous.year,

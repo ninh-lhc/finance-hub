@@ -219,6 +219,9 @@ function readLedgerMetadata(value) {
   for (const key of ['wallet', 'linkedWallet', 'createdAt']) {
     if (typeof metadata[key] === 'string') data[key] = metadata[key];
   }
+  for (const key of ['salaryPeriod', 'salaryBudgetMonth']) {
+    if (typeof metadata[key] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(metadata[key])) data[key] = metadata[key];
+  }
   if (data.goalId && Number.isFinite(metadata.goalDelta)) data.goalDelta = metadata.goalDelta;
   const goals = (Array.isArray(metadata.goals) ? metadata.goals : []).filter((goal) => (
     validDocumentId(goal?.id) && typeof goal.name === 'string' && Number.isFinite(goal.amount)
@@ -470,7 +473,7 @@ export function serializeFinanceCsv(input) {
   const list = Array.isArray(transactions) ? [...transactions] : [];
   const expenseByReceipt = new Map(reimbursementLinks.map(({ receiptKey, expenseKey }) => [receiptKey, expenseKey]));
   list.sort((a, b) => new Date(b.date) - new Date(a.date));
-  const hasMetadata = list.some((row) => row.id || row.transferId || row.goalId || row.fundRepaymentId)
+  const hasMetadata = list.some((row) => row.id || row.transferId || row.goalId || row.fundRepaymentId || row.salaryPeriod || row.salaryBudgetMonth)
     || goals.length > 0 || repayments.length > 0;
 
   const dataRows = list.map((t, index) => {
@@ -487,6 +490,7 @@ export function serializeFinanceCsv(input) {
       String(t.amount ?? ''),
       ...(hasMetadata ? [escapeCsvField(JSON.stringify({
         id: t.id, wallet: t.wallet, linkedWallet: t.linkedWallet, createdAt: t.createdAt,
+        salaryPeriod: t.salaryPeriod, salaryBudgetMonth: t.salaryBudgetMonth,
         transferId: t.transferId, goalId: t.goalId, goalDelta: t.goalDelta,
         goalBalanceRevision: t.goalBalanceRevision, fundRepaymentId: t.fundRepaymentId,
         goals: index === 0 ? goals : undefined,

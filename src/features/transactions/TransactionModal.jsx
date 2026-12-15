@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { isSalary } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
@@ -107,6 +108,19 @@ export default function TransactionModal(props) {
         )}
 
         <div className="space-y-5">
+          {isSalary(formData) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs">Kỳ lương
+                <input type="month" className="min-w-0 rounded-xl bg-[#F4F7FE] p-2" value={formData.salaryPeriod || ''}
+                  onChange={(event) => setFormData({ ...formData, salaryPeriod: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-xs">Dành cho 6 hũ tháng
+                <input type="month" className="min-w-0 rounded-xl bg-[#F4F7FE] p-2" value={formData.salaryBudgetMonth || ''}
+                  onChange={(event) => setFormData({ ...formData, salaryBudgetMonth: event.target.value })} />
+              </label>
+              <p className="text-xs text-slate-600 sm:col-span-2">Để trống để dùng tháng tiền về. Nếu nhận gộp, ghi từng phần với cùng ngày nhận.</p>
+            </div>
+          )}
           <div className="space-y-1.5">
             <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Số tiền (VND)</label>
             <div className="relative">

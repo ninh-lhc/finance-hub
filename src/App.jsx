@@ -24,6 +24,7 @@ import { deriveFinanceLogic, deriveTransactionView } from './logic/deriveFinance
 import { buildDataSourceDiagnostics } from './logic/dataSourceDiagnostics.js';
 import { calculateWalletBalances } from './logic/balanceMaintenance.js';
 import { buildSixJarPlan, encodeJarSettings } from './logic/sixJars.js';
+import { isSalary, isSalaryMonth, salaryForMonth } from './logic/salaryPeriods.js';
 import { buildMonthComparison, filterByYearMonth, previousPeriod } from './logic/monthComparison.js';
 import { buildMonthReport } from './logic/monthReport.js';
 import { deleteConfirmMessage } from './logic/deleteConfirm.js';
@@ -395,6 +396,11 @@ export default function App() {
       context: financeContext,
       repayments: fundRepayments,
       budgets,
+      salaryForBudget: salaryForMonth(
+        history.flatMap(({ transactions: rows }) => rows),
+        `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`,
+        'salaryBudgetMonth',
+      ),
       year: selectedYear,
       month: selectedMonth,
     });
@@ -454,6 +460,7 @@ export default function App() {
       repayments: fundRepayments,
       outstandingBorrow,
       context: financeContext,
+      salaryHistory: history?.flatMap(({ transactions: rows }) => rows),
     });
   }, [
     transactions,
@@ -466,6 +473,7 @@ export default function App() {
     fundRepayments,
     outstandingBorrow,
     financeContext,
+    history,
   ]);
 
   const monthReport = useMemo(() => {
@@ -664,6 +672,9 @@ export default function App() {
       
       if (modalType === 'TRANSACTION') {
           if (!payload.date) payload.date = utils.getLocalYMD();
+          for (const field of ['salaryPeriod', 'salaryBudgetMonth']) {
+            payload[field] = isSalary(payload) && isSalaryMonth(payload[field]) ? payload[field] : '';
+          }
           if (!payload.wallet) payload.wallet = wallets[0];
           if (useLinkedWallet && formData.linkedWallet && formData.type === 'EXPENSE') payload.linkedWallet = formData.linkedWallet;
           else payload.linkedWallet = '';
@@ -975,7 +986,7 @@ export default function App() {
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
-    setFormData({ type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
+    setFormData({ type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
     setUseLinkedWallet(!!tx.linkedWallet);
     setShowModal(true);
   };
