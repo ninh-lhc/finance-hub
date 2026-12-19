@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildJarHistory } from './sixJars.js';
 import { buildSixJarPlan, decodeJarSettings, DEFAULT_JAR_SETTINGS, encodeJarSettings, missingJarIdeas, SIX_JARS, suggestJarSettings } from './sixJars.js';
 
 const expense = (category, amount) => ({ type: 'EXPENSE', category, amount });
@@ -12,6 +13,39 @@ const input = {
   settings: DEFAULT_JAR_SETTINGS,
   previousTransactions: [],
 };
+
+describe('monthly jar transfers', () => {
+  const income = { ...salary, amount: 6_000_000 };
+  it('uses multiple sources, preserves total and reverses automatically after edits', () => {
+    const transactions = [income, expense('Sách', 1_500_000)];
+    const plan = buildSixJarPlan({ ...input, transactions });
+    expect(plan.transfers).toEqual([
+      { from: 'play', to: 'education', amount: 600_000 },
+      { from: 'savings', to: 'education', amount: 300_000 },
+    ]);
+    expect(plan.jars[3]).toMatchObject({ shortfall: 900_000, remaining: 0, limit: 1_500_000 });
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(4_500_000);
+    expect(buildSixJarPlan({ ...input, transactions: [income] }).transfers).toEqual([]);
+  });
+
+  it('carries deficits across years without manufacturing money', () => {
+    const history = [{ period: '2026-12', transactions: [{ ...income, date: '2026-12-10' }, expense('Mua sắm', 7_000_000)] }];
+    const plan = buildJarHistory({ ...input, history, year: 2027, month: 0, transactions: [] });
+    expect(plan.estimated).toBe(true);
+    expect(plan.jars[4].opening).toBe(-1_000_000);
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(1_000_000);
+  });
+
+  it('sweeps everyday surplus and skips phantom salaries in closed months', () => {
+    const history = ['08','09','10'].map((m) => ({ period: '2026-' + m, transactions: [] }));
+    history[0].transactions = [{ ...income, date: '2026-08-15' }, expense('Ăn uống', 300_000)];
+    const plan = buildJarHistory({ ...input, history, transactions: [] });
+    expect(plan.jars[0].opening).toBe(0);
+    expect(plan.jars[1].opening).toBe(3_600_000);
+    expect(plan.suggestions[0].average).toBe(100_000);
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(5_700_000);
+  });
+});
 
 describe('6 jars based on previous spending', () => {
   it('assigns existing expenses across all six short labels without overriding later edits', () => {
@@ -54,7 +88,7 @@ describe('6 jars based on previous spending', () => {
     expect(decodeJarSettings(settings)).toEqual(settings);
     expect(decodeJarSettings(undefined)).toBeNull();
   });
-  it('assigns existing categories on activation and uses their past spending for the budget', () => {
+  it('keeps allocation weights stable after a spending spike', () => {
     const settings = suggestJarSettings([
       'Tiền cho con', 'Ăn uống', 'Mua sắm', 'Học phí', 'Ủng hộ', 'Đầu tư', 'Quỹ dự phòng', 'Chi hộ', 'Chuyển khoản đi',
     ]);
@@ -70,7 +104,7 @@ describe('6 jars based on previous spending', () => {
       previousTransactions: [expense('Mua sắm', 500_000), expense('Chi hộ', 10_000_000)],
     });
     expect(plan).toMatchObject({ ready: true, available: 5_700_000, mappedPrevious: 500_000 });
-    expect(plan.jars.find(({ id }) => id === 'play').limit).toBe(3_135_000);
+    expect(plan.jars.find(({ id }) => id === 'play').limit).toBe(570_000);
   });
   it('uses actual child payments once salary arrives', () => {
     expect(buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000)] }))
@@ -140,8 +174,8 @@ describe('6 jars based on previous spending', () => {
       repayments: [{ kind: 'borrow', payDate: '2026-11-01', amount: 970_000 }],
     });
     expect(plan).toMatchObject({ ready: true, available: 4_730_000, previousUnassigned: 200_000 });
-    expect(plan.jars[0]).toMatchObject({ limit: 2_483_250, spent: 100_000, remaining: 2_383_250 });
-    expect(plan.jars[1].limit).toBe(236_500);
+    expect(plan.jars[0]).toMatchObject({ limit: 2_601_500, spent: 100_000, remaining: 2_501_500 });
+    expect(plan.jars[1].limit).toBe(473_000);
     expect(plan.jars.reduce((sum, jar) => sum + jar.limit, 0)).toBe(plan.available);
   });
 

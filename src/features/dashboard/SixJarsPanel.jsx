@@ -15,7 +15,9 @@ function JarGauge({ usage, over }) {
   const level = Math.min(100, Math.max(0, usage ?? 0));
   const surface = 126 - level * 0.94;
   const ripple = Math.min(4, level / 2, (100 - level) / 2);
-  const percent = usage === null ? '—' : `${usage.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
+  const percent = usage === null ? '—' : usage > 0 && usage < 0.1 ? '<0,1%'
+    : usage > 100 && usage < 100.1 ? '>100%'
+    : `${(Math.floor(usage * 10 + 1e-9) / 10).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`;
   const glass = 'M26 24 V31 C26 38 7 38 7 61 V104 Q7 127 28 130 Q56 134 84 130 Q105 127 105 104 V61 C105 38 86 38 86 31 V24 Z';
   const paint = (name) => `url(#${id}-${name})`;
 
@@ -70,20 +72,146 @@ function JarGauge({ usage, over }) {
       <ellipse cx="56" cy="12" rx="37" ry="6.5" fill="currentColor" />
       <ellipse cx="56" cy="12" rx="36" ry="6" fill="white" fillOpacity=".23" stroke="white" strokeOpacity=".55" />
       <rect x="39" y="10.5" width="34" height="3" rx="1.5" fill="#102040" fillOpacity=".85" />
-      <text x="54" y="86" textAnchor="middle" fontWeight="800" fontSize={Math.min(22, 105 / percent.length)}
-        fill="var(--ink)" stroke="var(--card-muted)" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">{percent}</text>
+      <rect x="20" y="64" width="66" height="30" rx="10" fill="var(--card-muted)" />
+      <text x="53" y="85" textAnchor="middle" fontWeight="800" fontSize={Math.min(21, 98 / percent.length)}
+        style={{ fill: 'var(--status-ink)' }}>{percent}</text>
     </svg>
   );
+}
+
+function JarAdjustments({ plan }) {
+  const targets = plan.jars.filter((jar) => jar.shortfall > 0);
+  if (!targets.length) return null;
+
+  return (
+    <section role="status" aria-label="Điều chỉnh ngân sách" className="space-y-2">
+      {targets.map((target) => {
+        const flows = plan.transfers.filter((flow) => flow.to === target.id);
+        const missing = Math.max(0, -target.remaining);
+        const Icon = jarIcons[target.id];
+        const height = flows.length * 36;
+        const center = height / 2;
+        return (
+          <article key={target.id} data-jar={target.id}
+            className="six-jar-card grid items-center gap-3 rounded-2xl px-4 py-3 text-xs tabular-nums md:grid-cols-[minmax(0,1fr)_minmax(300px,1fr)] md:px-5">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-[var(--jar-ink)]">
+                <Icon size={21} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-[#1B2559]">
+                  {target.label} {target.opening < 0 || (target.id === 'savings' && plan.uncovered) ? 'thiếu' : 'vượt'} {utils.formatVND(target.shortfall)}
+                </h3>
+                <p className={missing ? 'mt-1 text-red-700 expense-ink' : 'mt-1 text-[#157A45]'}>
+                  {missing ? `Còn thiếu ${utils.formatVND(missing)}` : 'Đã bù đủ'}
+                  {plan.estimated && ' · Tạm tính'}
+                </p>
+              </div>
+            </div>
+            {flows.length > 0 && (
+              <div className="grid grid-cols-[auto_minmax(30px,1fr)_auto] items-center gap-2 text-slate-700">
+                <div>
+                  {flows.map(({ from, amount }) => (
+                    <div key={from} data-jar={from} className="six-jar-card flex h-9 items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--jar-accent)]" />
+                      {plan.jars.find((jar) => jar.id === from).label}
+                      <strong className="ml-auto">{utils.formatVND(amount)}</strong>
+                    </div>
+                  ))}
+                </div>
+                <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" style={{ height }}
+                  className="w-full" fill="none" strokeWidth="2" aria-hidden="true">
+                  {flows.map(({ from }, index) => {
+                    const y = index * 36 + 18;
+                    return <path key={from} data-jar={from} stroke="var(--jar-accent)"
+                      vectorEffect="non-scaling-stroke" d={`M0 ${y} C35 ${y} 40 ${center} 75 ${center}`} />;
+                  })}
+                  <path d={`M75 ${center} H98 l-8 -5 m8 5 l-8 5`} stroke="var(--jar-ink)" vectorEffect="non-scaling-stroke" />
+                </svg>
+                <strong className="text-[var(--jar-ink)]"><span className="sr-only">Bù cho </span>{target.label}</strong>
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function BudgetOverview({ plan, children }) {
+  const spent = plan.jars.reduce((sum, jar) => sum + jar.spent, 0);
+  const balance = plan.jars.reduce((sum, jar) => sum + jar.remaining, 0);
+  return (
+    <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
+      <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
+        <span className="w-full sm:w-auto">
+          {balance < 0 ? 'Còn thiếu' : 'Còn lại trong 6 hũ'}{plan.estimated && ' · Tạm tính'}
+          <strong className={`mt-1 block text-xl ${balance < 0 ? 'text-red-700 expense-ink' : 'text-[#1B2559]'}`}>
+            {utils.formatVND(Math.abs(balance))}
+          </strong>
+        </span>
+        <span>Đã chi<strong className="mt-1 block text-sm text-[#1B2559]">{utils.formatVND(spent)}</strong></span>
+        <span>Cấp tháng này<strong className="mt-1 block text-sm text-[#1B2559]">{utils.formatVND(plan.available)}</strong></span>
+        <span className="ml-auto hidden sm:block">Cách tính</span>
+        <ChevronDown size={16} className="ml-auto sm:ml-0" aria-hidden="true" />
+      </summary>
+      <div className="space-y-2 pb-4 leading-relaxed">
+        <p>{plan.estimated ? 'Lương tháng trước' : 'Lương tháng này'} {utils.formatVND(plan.budgetSalary)}
+          {' · '}Cho con {utils.formatVND(plan.childDeduction)}
+          {plan.repaid > 0 && ` · Hoàn quỹ ${utils.formatVND(plan.repaid)}`}
+          {plan.unassigned > 0 && ` · Chưa gán hũ ${utils.formatVND(plan.unassigned)}`}
+        </p>
+        {plan.swept > 0 && <p>Đầu tháng · Sinh hoạt → Dự phòng · {utils.formatVND(plan.swept)}</p>}
+        <p>{SIX_JARS.map((jar) => jar.label + ' ' + jar.weight + '%').join(' · ')}</p>
+        <p>Dư Sinh hoạt chuyển sang Dự phòng. Các hũ khác giữ phần dư hoặc thiếu. Lương tạm tính không cộng dồn.</p>
+        <p>Khi thiếu, ưu tiên bù từ Hưởng thụ, Dự phòng, Hiếu hỉ, Học tập, Sinh hoạt rồi Đầu tư. Điều chỉnh này không chuyển tiền giữa các ví.</p>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+function JarSuggestions({ suggestions }) {
+  if (!suggestions?.length) return null;
+  return (
+    <details className="rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
+      <summary className="cursor-pointer font-bold">Gợi ý tỷ lệ từ 3 tháng trước</summary>
+      <p className="my-3 text-xs">Gợi ý kết hợp 50% tỷ lệ gốc và 50% tỷ trọng chi trong 3 tháng. Chưa áp dụng vào hạn mức.</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {suggestions.map(({ id, label, weight, average, suggested }) => (
+          <div key={id} data-jar={id} className="six-jar-card rounded-xl p-3 text-xs">
+            <div className="flex justify-between"><strong>{label}</strong>{weight}% → {suggested.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%</div>
+            <div className="my-2 h-1.5 rounded-full bg-gray-200">
+              <div className="h-full rounded-full" style={{ width: suggested + '%', background: 'var(--jar-accent)' }} />
+            </div>
+            Trung bình {utils.formatVND(average)}/tháng
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function jarStatus(jar, usage) {
+  if (jar.remaining < 0) return ['over', 'Còn thiếu'];
+  if (jar.shortfall > 0) return ['covered', 'Đã bù đủ'];
+  if (usage === null) return ['idle', jar.allocation > 0 ? 'Đã điều chuyển' : 'Chưa có hạn mức'];
+  if (jar.remaining === 0) return ['low', 'Đã dùng hết'];
+  if (usage >= 90) return ['low', 'Sắp hết · Còn lại'];
+  if (usage >= 70) return ['watch', 'Lưu ý · Còn lại'];
+  if (usage > 0) return ['safe', 'Còn lại'];
+  return ['idle', 'Chưa chi · Còn lại'];
 }
 
 function JarCard({ jar, assigned, budgets, children }) {
   const Icon = jarIcons[jar.id];
   const over = jar.remaining < 0;
   const usage = jar.limit > 0 ? (jar.spent / jar.limit) * 100 : null;
+  const [status, description] = jarStatus(jar, usage);
   const caps = budgets.reduce((sum, budget) => sum + Number(budget.amount), 0);
 
   return (
-    <article data-jar={jar.id} className="six-jar-card min-w-0 rounded-2xl px-4 pt-4 tabular-nums">
+    <article data-jar={jar.id} data-status={status} className="six-jar-card min-w-0 rounded-2xl px-4 pt-4 tabular-nums">
       <div className="flex items-center gap-3">
         <JarGauge usage={usage} over={over} />
         <div className="min-w-0 flex-1">
@@ -91,21 +219,14 @@ function JarCard({ jar, assigned, budgets, children }) {
             <Icon size={17} className="shrink-0 text-[var(--jar-ink)]" aria-hidden="true" />
             {jar.label}
           </h3>
-          <p className="mt-3 text-xs text-slate-600">{over ? 'Vượt hạn mức' : 'Còn lại'}</p>
-          <p className={`break-words text-lg font-bold tracking-tight ${over ? 'text-red-700 expense-ink' : 'text-[#1B2559]'}`}>
+          <p className="mt-2 text-xs text-slate-600">{description}</p>
+          <p className="break-words text-lg font-bold tracking-tight text-[color:var(--status-ink)]">
             {utils.formatVND(Math.abs(jar.remaining))}
           </p>
-          <dl className="mt-2 space-y-1 text-xs text-slate-600">
-            <div className="flex flex-wrap justify-between gap-x-1">
-              <dt>Đã chi</dt><dd>{utils.formatVND(jar.spent)}</dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-x-1">
-              <dt>Hạn mức</dt><dd>{jar.limit > 0 ? utils.formatVND(jar.limit) : 'Chưa có'}</dd>
-            </div>
-          </dl>
+          <p className="mt-2 text-xs text-slate-600">Đã chi {utils.formatVND(jar.spent)}</p>
         </div>
       </div>
-      <details className="mt-4 border-t border-slate-200 text-xs text-slate-600">
+      <details className="mt-2 border-t border-slate-200 text-xs text-slate-600">
         <summary className="six-jar-toggle flex min-h-11 items-center gap-2 font-semibold">
           {assigned.length ? `${assigned.length} danh mục` : 'Chưa gán danh mục'}
           {caps > jar.limit && (
@@ -116,6 +237,8 @@ function JarCard({ jar, assigned, budgets, children }) {
           <ChevronDown className={caps > jar.limit ? 'shrink-0' : 'ml-auto'} size={15} aria-hidden="true" />
         </summary>
         <div className="space-y-2 pb-4 leading-relaxed">
+          <p>Hạn mức {utils.formatVND(Math.max(0, jar.limit))}</p>
+          <p>Đầu kỳ {utils.formatVND(jar.opening)} · Cấp thêm {utils.formatVND(jar.allocation)}</p>
           {caps > jar.limit && (
             <p className="text-red-700 expense-ink">
               Tổng trần danh mục {utils.formatVND(caps)} cao hơn hạn mức hũ {utils.formatVND(caps - jar.limit)}.
@@ -259,45 +382,16 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
       {!editing && settings && !plan && <p role="status" className="text-sm text-slate-600">Đang tải lịch sử chi tiêu…</p>}
       {!editing && settings && plan && (
         <>
-          <div className="flex flex-wrap gap-x-8 gap-y-3 rounded-2xl border border-slate-200 px-4 py-3 text-xs text-slate-600 tabular-nums sm:px-5">
-            <div>{plan.estimated ? 'Lương tháng trước' : 'Lương tháng này'}
-              <strong className="mt-1 block text-base text-[#1B2559]">{utils.formatVND(plan.budgetSalary)}</strong>
-            </div>
-            <div>{plan.childReserve > 0 ? 'Dự trù cho con' : 'Chi cho con từ lương'}
-              <strong className="mt-1 block text-base text-[#1B2559]">
-                {utils.formatVND(plan.childDeduction)}
-              </strong>
-            </div>
-            {plan.repaid > 0 && <div>Đã hoàn quỹ khẩn cấp
-              <strong className="mt-1 block text-base text-[#1B2559]">{utils.formatVND(plan.repaid)}</strong>
-            </div>}
-            {plan.ready && (
-              <div className="w-full sm:ml-auto sm:w-auto sm:text-right">Tổng tiền chia 6 hũ · {plan.estimated ? 'Tạm tính' : 'Chính thức'}
-                <strong className="mt-1 block text-lg text-[#4318FF]">{utils.formatVND(plan.available)}</strong>
-              </div>
-            )}
-            {plan.estimated && (
-              <p role="status" className="w-full text-[#4318FF]">
-                Tạm tính theo lương tháng trước. Khi có lương, hạn mức sẽ cập nhật và giữ các khoản chi từ đầu tháng.
-              </p>
-            )}
-            {plan.ready && plan.childPaid < plan.childTarget && (
-              <p className="w-full">Đã chi cho con {utils.formatVND(plan.childPaid)}.{' '}
-                {plan.estimated ? 'Đã dành thêm' : 'Chưa trừ phần còn thiếu'} {utils.formatVND(plan.childTarget - plan.childPaid)}.
-              </p>
-            )}
-            {plan.childFunded > 0 && <p className="w-full">Quỹ đã chi cho con {utils.formatVND(plan.childFunded)}. Phần này chỉ trừ vào lương khi hoàn quỹ.</p>}
-            {plan.repaid > 0 && <p className="w-full">Đã trừ tiền hoàn quỹ trước khi chia hũ. Khoản này không tính vào chi tiêu từng hũ.</p>}
-            {plan.ready && (
-              <details className="w-full border-t border-slate-200">
-                <summary className="six-jar-toggle flex items-center gap-2 pt-3 font-semibold">
-                  Cách phân bổ{childBudget && ' và chi tiết chi cho con'} <ChevronDown size={15} aria-hidden="true" />
-                </summary>
-                <p className="mt-2 leading-relaxed">{plan.mappedPrevious ? 'Hạn mức mỗi hũ dựa trên 50% tỷ lệ gốc và 50% tỷ trọng chi đã gán hũ tháng trước.' : 'Hạn mức dùng tỷ lệ gốc vì tháng trước chưa có khoản chi đã gán hũ.'}</p>
-                {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
-              </details>
-            )}
-          </div>
+          {plan.ready && (
+            <BudgetOverview plan={plan}>
+              {plan.childFunded > 0 && <p>Quỹ đã chi cho con {utils.formatVND(plan.childFunded)}.</p>}
+              {plan.childReserve > 0 && <p>Đã dự trù thêm {utils.formatVND(plan.childReserve)} cho con.</p>}
+              {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
+            </BudgetOverview>
+          )}
+          {plan.ready && !plan.estimated && plan.childPaid < plan.childTarget && (
+            <p className="text-xs text-slate-600">Chưa trừ {utils.formatVND(plan.childTarget - plan.childPaid)} còn thiếu cho con.</p>
+          )}
           {!plan.ready ? (
             <p role="status" className="text-sm text-slate-600">
               Chưa có lương tháng này hoặc tháng trước để tính hạn mức.
@@ -305,7 +399,8 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
             </p>
           ) : (
             <>
-              <p className="text-xs text-slate-600">Mức màu trong mỗi hũ thể hiện tỷ lệ ngân sách đã chi.</p>
+              {plan.uncovered > 0 && <p className="text-xs expense-ink text-red-700">Các khoản trừ trước khi chia vượt lương {utils.formatVND(plan.uncovered)}. Phần này được tính vào Dự phòng.</p>}
+              <JarAdjustments plan={plan} />
               <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {plan.jars.map((jar) => {
                   const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
@@ -317,6 +412,7 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
                   );
                 })}
               </div>
+              <JarSuggestions suggestions={plan.suggestions} />
               {renderBudgets(budgetProgress.filter(({ category }) => category !== config.childCategory && !savedAssignments.has(category)))}
               {(plan.unassigned > 0 || plan.previousUnassigned > 0) && (
                 <p className="text-sm text-slate-600">

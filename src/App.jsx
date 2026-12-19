@@ -23,8 +23,8 @@ import utils from './utils/format.js';
 import { deriveFinanceLogic, deriveTransactionView } from './logic/deriveFinance.js';
 import { buildDataSourceDiagnostics } from './logic/dataSourceDiagnostics.js';
 import { calculateWalletBalances } from './logic/balanceMaintenance.js';
-import { buildSixJarPlan, encodeJarSettings } from './logic/sixJars.js';
-import { isSalary, isSalaryMonth, salaryForMonth } from './logic/salaryPeriods.js';
+import { buildJarHistory, encodeJarSettings } from './logic/sixJars.js';
+import { isSalary, isSalaryMonth } from './logic/salaryPeriods.js';
 import { buildMonthComparison, filterByYearMonth, previousPeriod } from './logic/monthComparison.js';
 import { buildMonthReport } from './logic/monthReport.js';
 import { deleteConfirmMessage } from './logic/deleteConfirm.js';
@@ -386,23 +386,14 @@ export default function App() {
     : undefined, [history, goals, reimbursementLinks]);
   const sixJarPlan = useMemo(() => {
     if (!sixJars || !history || !transactionsReady) return null;
-    const previous = previousPeriod(selectedYear, selectedMonth);
-    const previousKey = `${previous.year}-${String(previous.month + 1).padStart(2, '0')}`;
-    const salaryRows = history.flatMap(({ transactions: rows }) => rows);
-    return buildSixJarPlan({
+    return buildJarHistory({
       settings: sixJars,
       transactions,
-      previousTransactions: history.find(({ period }) => period === previousKey)?.transactions || [],
+      history,
       goals,
       context: financeContext,
       repayments: fundRepayments,
       budgets,
-      salaryForBudget: salaryForMonth(
-        salaryRows,
-        `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`,
-        'salaryBudgetMonth',
-      ),
-      previousSalary: salaryForMonth(salaryRows, previousKey, 'salaryBudgetMonth'),
       year: selectedYear,
       month: selectedMonth,
     });

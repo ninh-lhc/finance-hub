@@ -36,9 +36,16 @@ html.dark .six-jar-card {
 }
 
 .six-jar-gauge {
-  width: clamp(76px, 33%, 118px);
+  width: clamp(72px, 30%, 94px);
   height: auto;
 }
+
+.six-jar-card[data-status="idle"] { --status-ink: var(--muted); }
+.six-jar-card[data-status="safe"] { --status-ink: light-dark(#047451, #62e6b3); }
+.six-jar-card[data-status="watch"] { --status-ink: light-dark(#865c04, #ffdb72); }
+.six-jar-card[data-status="low"] { --status-ink: light-dark(#b44308, #ffab70); }
+.six-jar-card[data-status="covered"] { --status-ink: light-dark(#6441bf, #c7b4ff); }
+.six-jar-card[data-status="over"] { --status-ink: light-dark(#bf233b, #ff8896); }
 
 .six-jar-toggle {
   list-style: none;
