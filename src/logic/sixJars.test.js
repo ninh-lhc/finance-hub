@@ -28,22 +28,34 @@ describe('monthly jar transfers', () => {
     expect(buildSixJarPlan({ ...input, transactions: [income] }).transfers).toEqual([]);
   });
 
-  it('carries deficits across years without manufacturing money', () => {
+  it('resets deficits across years and waits for the new salary', () => {
     const history = [{ period: '2026-12', transactions: [{ ...income, date: '2026-12-10' }, expense('Mua sắm', 7_000_000)] }];
     const plan = buildJarHistory({ ...input, history, year: 2027, month: 0, transactions: [] });
-    expect(plan.estimated).toBe(true);
-    expect(plan.jars[4].opening).toBe(-1_000_000);
-    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(1_000_000);
+    expect(plan).toMatchObject({ ready: false, available: 0, transfers: [] });
+    expect(plan.jars.every((jar) => jar.remaining === 0)).toBe(true);
   });
 
-  it('sweeps everyday surplus and skips phantom salaries in closed months', () => {
+  it('does not charge November overspending to December jars', () => {
+    const transactions = [{ ...salary, amount: 9_731_266, date: '2026-12-19' }, childPayment,
+      expense('Mua sắm', 46_530), expense('Đám tiệc', 95_000), expense('Ăn uống', 813_653)];
+    const history = [
+      { period: '2026-11', transactions: [{ ...income, date: '2026-11-10' }, expense('Mua sắm', 7_000_000)] },
+      { period: '2026-12', transactions },
+    ];
+    const plan = buildJarHistory({ ...input, month: 11, history, transactions,
+      repayments: [{ kind: 'borrow', payDate: '2026-12-19', amount: 1_000_000 }] });
+    expect(plan.transfers).toEqual([]);
+    expect(plan.jars[4]).toMatchObject({ limit: 473_126, spent: 46_530, remaining: 426_596 });
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(3_776_083);
+  });
+
+  it('uses previous surplus only for statistics', () => {
     const history = ['08','09','10'].map((m) => ({ period: '2026-' + m, transactions: [] }));
     history[0].transactions = [{ ...income, date: '2026-08-15' }, expense('Ăn uống', 300_000)];
     const plan = buildJarHistory({ ...input, history, transactions: [] });
-    expect(plan.jars[0].opening).toBe(0);
-    expect(plan.jars[1].opening).toBe(3_600_000);
+    expect(plan.ready).toBe(false);
     expect(plan.suggestions[0].average).toBe(100_000);
-    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(5_700_000);
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(0);
   });
 });
 
@@ -108,20 +120,20 @@ describe('6 jars based on previous spending', () => {
   });
   it('uses actual child payments once salary arrives', () => {
     expect(buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000)] }))
-      .toMatchObject({ ready: true, estimated: false, available: 7_700_000 });
+      .toMatchObject({ ready: true, available: 7_700_000 });
     expect(buildSixJarPlan({ ...input, transactions: [childPayment] }).ready).toBe(false);
     const plan = buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000), expense('Chi cho con', 2_000_000)] });
     expect(plan).toMatchObject({ ready: true, available: 5_700_000 });
     expect(plan.jars.map(({ limit }) => limit)).toEqual([3_135_000, 570_000, 570_000, 570_000, 570_000, 285_000]);
   });
 
-  it('estimates from last month and retains early expenses on payday', () => {
+  it('waits for this month’s salary and retains early expenses on payday', () => {
     const early = [expense('Ăn uống', 638_653), expense('Chi cho con', 1_000_000)];
-    const options = { ...input, previousSalary: 9_700_000, transactions: early };
+    const options = { ...input, transactions: early };
     const estimate = buildSixJarPlan(options);
-    expect(estimate).toMatchObject({ ready: true, estimated: true, salary: 0, childReserve: 3_000_000, available: 5_700_000 });
+    expect(estimate).toMatchObject({ ready: false, salary: 0, available: 0 });
     const actual = buildSixJarPlan({ ...options, salaryForBudget: 9_731_266, transactions: [...early, expense('Chi cho con', 3_000_000)] });
-    expect(actual).toMatchObject({ estimated: false, available: 5_731_266 });
+    expect(actual).toMatchObject({ available: 5_731_266 });
     expect([estimate, actual].map((plan) => plan.jars[0].spent)).toEqual([638_653, 638_653]);
   });
 
@@ -151,14 +163,14 @@ describe('6 jars based on previous spending', () => {
     expect(plan).toMatchObject({ childPaid: 4_000_000, childDeduction: 2_500_000, available: 7_200_000 });
   });
 
-  it('uses the child category budget only for the provisional reserve', () => {
+  it('deducts actual child costs and never allocates without salary', () => {
     const options = { ...input, transactions: [salary, childPayment] };
     const budgets = [{ category: 'Chi cho con', amount: 4_500_000 }, { category: 'Ăn uống', amount: 1_000_000 }];
     expect(buildSixJarPlan({ ...options, budgets })).toMatchObject({
       ready: true, childTarget: 4_500_000, available: 5_700_000,
     });
-    expect(buildSixJarPlan({ ...options, budgets, previousSalary: 9_700_000, salaryForBudget: 0 }))
-      .toMatchObject({ estimated: true, available: 5_200_000 });
+    expect(buildSixJarPlan({ ...options, budgets, salaryForBudget: 0 }))
+      .toMatchObject({ ready: false, available: 0 });
     expect(buildSixJarPlan({ ...options, budgets: budgets.slice(1) })).toMatchObject({
       ready: true, childTarget: 4_000_000, available: 5_700_000,
     });

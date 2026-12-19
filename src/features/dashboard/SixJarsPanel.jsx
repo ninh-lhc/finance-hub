@@ -100,11 +100,10 @@ function JarAdjustments({ plan }) {
               </span>
               <div>
                 <h3 className="text-sm font-bold text-[#1B2559]">
-                  {target.label} {target.opening < 0 || (target.id === 'savings' && plan.uncovered) ? 'thiếu' : 'vượt'} {utils.formatVND(target.shortfall)}
+                  {target.label} vượt {utils.formatVND(target.shortfall)}
                 </h3>
                 <p className={missing ? 'mt-1 text-red-700 expense-ink' : 'mt-1 text-[#157A45]'}>
                   {missing ? `Còn thiếu ${utils.formatVND(missing)}` : 'Đã bù đủ'}
-                  {plan.estimated && ' · Tạm tính'}
                 </p>
               </div>
             </div>
@@ -140,12 +139,12 @@ function JarAdjustments({ plan }) {
 
 function BudgetOverview({ plan, children }) {
   const spent = plan.jars.reduce((sum, jar) => sum + jar.spent, 0);
-  const balance = plan.jars.reduce((sum, jar) => sum + jar.remaining, 0);
+  const balance = plan.jars.reduce((sum, jar) => sum + jar.remaining, 0) - plan.uncovered;
   return (
     <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
       <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
         <span className="w-full sm:w-auto">
-          {balance < 0 ? 'Còn thiếu' : 'Còn lại trong 6 hũ'}{plan.estimated && ' · Tạm tính'}
+          {balance < 0 ? 'Còn thiếu' : 'Còn lại trong 6 hũ'}
           <strong className={`mt-1 block text-xl ${balance < 0 ? 'text-red-700 expense-ink' : 'text-[#1B2559]'}`}>
             {utils.formatVND(Math.abs(balance))}
           </strong>
@@ -156,14 +155,13 @@ function BudgetOverview({ plan, children }) {
         <ChevronDown size={16} className="ml-auto sm:ml-0" aria-hidden="true" />
       </summary>
       <div className="space-y-2 pb-4 leading-relaxed">
-        <p>{plan.estimated ? 'Lương tháng trước' : 'Lương tháng này'} {utils.formatVND(plan.budgetSalary)}
+        <p>Lương tháng này {utils.formatVND(plan.salary)}
           {' · '}Cho con {utils.formatVND(plan.childDeduction)}
           {plan.repaid > 0 && ` · Hoàn quỹ ${utils.formatVND(plan.repaid)}`}
           {plan.unassigned > 0 && ` · Chưa gán hũ ${utils.formatVND(plan.unassigned)}`}
         </p>
-        {plan.swept > 0 && <p>Đầu tháng · Sinh hoạt → Dự phòng · {utils.formatVND(plan.swept)}</p>}
         <p>{SIX_JARS.map((jar) => jar.label + ' ' + jar.weight + '%').join(' · ')}</p>
-        <p>Dư Sinh hoạt chuyển sang Dự phòng. Các hũ khác giữ phần dư hoặc thiếu. Lương tạm tính không cộng dồn.</p>
+        <p>Mỗi tháng chia hũ riêng khi có lương. Các khoản chi từ ngày 01 được tính trong tháng đó, không chuyển dư hoặc thiếu sang tháng sau.</p>
         <p>Khi thiếu, ưu tiên bù từ Hưởng thụ, Dự phòng, Hiếu hỉ, Học tập, Sinh hoạt rồi Đầu tư. Điều chỉnh này không chuyển tiền giữa các ví.</p>
         {children}
       </div>
@@ -238,7 +236,7 @@ function JarCard({ jar, assigned, budgets, children }) {
         </summary>
         <div className="space-y-2 pb-4 leading-relaxed">
           <p>Hạn mức {utils.formatVND(Math.max(0, jar.limit))}</p>
-          <p>Đầu kỳ {utils.formatVND(jar.opening)} · Cấp thêm {utils.formatVND(jar.allocation)}</p>
+          <p>Phân bổ ban đầu {utils.formatVND(jar.allocation)}</p>
           {caps > jar.limit && (
             <p className="text-red-700 expense-ink">
               Tổng trần danh mục {utils.formatVND(caps)} cao hơn hạn mức hũ {utils.formatVND(caps - jar.limit)}.
@@ -385,21 +383,20 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
           {plan.ready && (
             <BudgetOverview plan={plan}>
               {plan.childFunded > 0 && <p>Quỹ đã chi cho con {utils.formatVND(plan.childFunded)}.</p>}
-              {plan.childReserve > 0 && <p>Đã dự trù thêm {utils.formatVND(plan.childReserve)} cho con.</p>}
               {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
             </BudgetOverview>
           )}
-          {plan.ready && !plan.estimated && plan.childPaid < plan.childTarget && (
+          {plan.ready && plan.childPaid < plan.childTarget && (
             <p className="text-xs text-slate-600">Chưa trừ {utils.formatVND(plan.childTarget - plan.childPaid)} còn thiếu cho con.</p>
           )}
           {!plan.ready ? (
             <p role="status" className="text-sm text-slate-600">
-              Chưa có lương tháng này hoặc tháng trước để tính hạn mức.
+              Chờ ghi nhận lương dành cho tháng này để chia 6 hũ.
               {' '}Đã ghi nhận {utils.formatVND(plan.jars.reduce((sum, jar) => sum + jar.spent, 0))} chi tiêu thuộc 6 hũ từ đầu tháng.
             </p>
           ) : (
             <>
-              {plan.uncovered > 0 && <p className="text-xs expense-ink text-red-700">Các khoản trừ trước khi chia vượt lương {utils.formatVND(plan.uncovered)}. Phần này được tính vào Dự phòng.</p>}
+              {plan.uncovered > 0 && <p className="text-xs expense-ink text-red-700">Các khoản trừ trước khi chia vượt lương {utils.formatVND(plan.uncovered)}.</p>}
               <JarAdjustments plan={plan} />
               <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {plan.jars.map((jar) => {

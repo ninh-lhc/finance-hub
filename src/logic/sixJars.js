@@ -93,12 +93,10 @@ function jarSpending(transactions, goals, context, assignments, childCategory) {
 // Allocate in whole đồng. A transfer can only use the donor's unspent balance.
 const donorOrder = ['play', 'savings', 'giving', 'education', 'needs', 'freedom'];
 
-function balanceJars(jars, opening) {
+function balanceJars(jars) {
   const transfers = [];
   for (const jar of jars) {
     jar.allocation = jar.limit;
-    jar.opening = opening[jar.id] || 0;
-    jar.limit += jar.opening;
     jar.remaining = jar.limit - jar.spent;
     jar.shortfall = Math.max(0, -jar.remaining);
   }
@@ -118,7 +116,7 @@ function balanceJars(jars, opening) {
   return transfers;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, context, repayments, year, month, budgets = [], salaryForBudget, previousSalary = 0, opening = {} }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, context, repayments, year, month, budgets = [], salaryForBudget }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   let salary = 0;
   let childPaid = 0;
@@ -138,14 +136,11 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   }).repaid;
   const childBudget = budgets.find(({ category, amount }) => category === settings.childCategory && Number(amount) > 0);
   const childTarget = childBudget ? Number(childBudget.amount) : settings.childTarget;
-  const estimated = salary <= 0 && previousSalary > 0;
-  const budgetSalary = estimated ? previousSalary : salary;
-  const ready = budgetSalary > 0 || Object.values(opening).some(Boolean);
-  const childReserve = estimated ? Math.max(0, childTarget - childPaid) : 0;
-  const childDeduction = childPaid - childFunded + childReserve;
+  const ready = salary > 0;
+  const childDeduction = childPaid - childFunded;
   const actual = jarSpending(transactions, goals, context, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
-  const net = Math.floor(budgetSalary - childDeduction - repaid - unassigned);
+  const net = Math.floor(salary - childDeduction - repaid - unassigned);
   const available = Math.max(0, net);
   const previous = jarSpending(previousTransactions, goals, context, assignments, settings.childCategory);
   const mappedPrevious = SIX_JARS.reduce((sum, { id }) => sum + (previous.get(id) || 0), 0);
@@ -157,10 +152,10 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   const remainder = available - jars.reduce((sum, jar) => sum + jar.limit, 0);
   const roundingOrder = [...jars].sort((left, right) => right.fraction - left.fraction);
   for (const jar of roundingOrder.slice(0, remainder)) jar.limit += 1;
-  const transfers = balanceJars(jars, { ...opening, savings: (opening.savings || 0) + Math.min(0, net) });
+  const transfers = balanceJars(jars);
 
   return {
-    salary, estimated, budgetSalary, childPaid, childFunded, childTarget, childReserve, childDeduction,
+    salary, childPaid, childFunded, childTarget, childDeduction,
     repaid, ready, available, mappedPrevious,
     unassigned, transfers, uncovered: Math.max(0, -net),
     previousUnassigned: previous.get('') || 0,
@@ -180,34 +175,19 @@ export function buildJarHistory({ history, ...options }) {
   const byMonth = new Map(history.map((entry) => [entry.period, entry.transactions]));
   const salary = (key) => salaryForMonth(rows, key, 'salaryBudgetMonth');
   const previous = periodKey(year, month - 1);
-  const recent = [];
-  let opening = {};
-  let started = false;
-  let swept = 0;
-  // Rebuild from actual salaries only, so estimates never turn into savings.
-  for (const key of [...byMonth.keys()].filter((key) => key < current).sort()) {
-    const income = salary(key);
-    if (!started && !income) continue;
-    started = true;
-    const past = buildSixJarPlan({
-      ...options, transactions: byMonth.get(key), salaryForBudget: income,
-      year: Number(key.slice(0, 4)), month: Number(key.slice(5)) - 1, opening,
-    });
-    if (key >= periodKey(year, month - 3)) recent.push(past);
-    opening = Object.fromEntries(past.jars.map((jar) => [jar.id, jar.remaining]));
-    swept = Math.max(0, opening.needs);
-    opening.needs -= swept;
-    opening.savings += swept;
-  }
   const plan = buildSixJarPlan({
-    ...options, salaryForBudget: salary(current), previousSalary: salary(previous),
-    previousTransactions: byMonth.get(previous), opening,
+    ...options, salaryForBudget: salary(current), previousTransactions: byMonth.get(previous),
   });
-  const totals = SIX_JARS.map((_, i) => recent.reduce((sum, item) => sum + item.jars[i].spent, 0));
+  // History is for suggestions only. No prior balance or salary funds this month.
+  const assignments = new Map(options.settings.categoryJars);
+  const recent = [1, 2, 3].map((offset) => byMonth.get(periodKey(year, month - offset)))
+    .filter(Boolean).map((transactions) => jarSpending(transactions, options.goals, options.context,
+      assignments, options.settings.childCategory));
+  const totals = SIX_JARS.map(({ id }) => recent.reduce((sum, item) => sum + (item.get(id) || 0), 0));
   const total = totals.reduce((sum, amount) => sum + amount, 0);
   const suggestions = recent.length === 3 && total > 0 ? SIX_JARS.map(({ id, label, weight }, i) => ({
     id, label, weight, average: Math.round(totals[i] / 3),
     suggested: (weight + totals[i] * 100 / total) / 2,
   })) : [];
-  return { ...plan, swept, suggestions };
+  return { ...plan, suggestions };
 }
