@@ -388,6 +388,7 @@ export default function App() {
     if (!sixJars || !history || !transactionsReady) return null;
     const previous = previousPeriod(selectedYear, selectedMonth);
     const previousKey = `${previous.year}-${String(previous.month + 1).padStart(2, '0')}`;
+    const salaryRows = history.flatMap(({ transactions: rows }) => rows);
     return buildSixJarPlan({
       settings: sixJars,
       transactions,
@@ -397,10 +398,11 @@ export default function App() {
       repayments: fundRepayments,
       budgets,
       salaryForBudget: salaryForMonth(
-        history.flatMap(({ transactions: rows }) => rows),
+        salaryRows,
         `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`,
         'salaryBudgetMonth',
       ),
+      previousSalary: salaryForMonth(salaryRows, previousKey, 'salaryBudgetMonth'),
       year: selectedYear,
       month: selectedMonth,
     });
@@ -1208,7 +1210,7 @@ export default function App() {
                     setActiveSettingTab('budget');
                     cancelEdit();
                   }}
-                  onSave={async (settings) => {
+                  onSave={async (settings, additions = []) => {
                     try {
                       const settingsRef = getDocRef('settings', 'general');
                       await runTransaction(db, async (transaction) => {
@@ -1218,7 +1220,7 @@ export default function App() {
                           sixJars: encodeJarSettings(settings),
                           categories: {
                             ...stored,
-                            EXPENSE: [...new Set([...expenseCategories, settings.childCategory])],
+                            EXPENSE: [...new Set([...expenseCategories, settings.childCategory, ...additions])],
                           },
                         }, { merge: true });
                       });

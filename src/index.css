@@ -28,7 +28,29 @@ html.dark .bg-white\/80 {
 
 .six-jar-card {
   background-color: var(--card-muted);
-  border-inline-start: 4px solid var(--jar-accent);
+  --jar-ink: color-mix(in srgb, var(--jar-accent) 45%, #12204a);
+}
+
+html.dark .six-jar-card {
+  --jar-ink: var(--jar-accent);
+}
+
+.six-jar-gauge {
+  width: clamp(76px, 33%, 118px);
+  height: auto;
+}
+
+.six-jar-toggle {
+  list-style: none;
+  cursor: pointer;
+}
+
+.six-jar-toggle::-webkit-details-marker {
+  display: none;
+}
+
+details[open] > .six-jar-toggle > svg {
+  transform: rotate(180deg);
 }
 
 .six-jar-card[data-jar="needs"] { --jar-accent: #38bdf8; }

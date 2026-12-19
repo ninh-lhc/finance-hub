@@ -140,20 +140,20 @@ export default function SettingsView(props) {
 
         {activeSettingTab === 'budget' && (
           <div className="space-y-8 animate-in fade-in">
-            <div className="space-y-1"><h3 className="text-base font-black uppercase tracking-widest text-[#1B2559]">Quản lý Ngân sách</h3><p className="text-[10px] text-gray-400 font-bold uppercase italic">Thiết lập hạn mức chi tiêu để kiểm soát tài chính tốt hơn</p></div>
+            <h3 className="text-lg font-bold text-[#1B2559]">Hạn mức danh mục</h3>
             <div className="flex flex-col md:flex-row gap-4 p-5 bg-[#F8F9FA] rounded-[24px] border border-gray-100">
-              <select className="bg-transparent font-black text-[#1B2559] outline-none flex-1 text-xs py-2" value={settingsForm.budgetCategory} onChange={(e) => setSettingsForm({...settingsForm, budgetCategory: e.target.value})}>
+              <select aria-label="Danh mục chi" className="bg-transparent font-semibold text-[#1B2559] outline-none flex-1 text-sm py-2" value={settingsForm.budgetCategory} onChange={(e) => setSettingsForm({...settingsForm, budgetCategory: e.target.value})}>
                 <option value="">Chọn danh mục...</option>
                 {(categories?.EXPENSE || []).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <input type="text" inputMode="numeric" placeholder="Số tiền tối đa..." className="bg-transparent font-black text-[#1B2559] outline-none w-full md:w-48 text-xs border-l-2 border-gray-100 pl-4 py-2" value={utils.formatInputNumber(settingsForm.budgetAmount)} onChange={(e) => setSettingsForm({...settingsForm, budgetAmount: utils.parseInputNumber(e.target.value)})} />
-              <button onClick={handleSaveBudget} className={`w-full md:w-12 h-12 rounded-xl flex items-center justify-center text-white shadow-lg transition-all ${editingId ? 'bg-[#05CD99]' : 'bg-[#4318FF]'}`}>
-                {editingId ? <Save size={20}/> : <Plus size={20}/>}
+              <button onClick={handleSaveBudget} className="min-h-10 rounded-xl bg-[#4318FF] px-4 text-sm font-semibold text-white">
+                {editingId ? 'Lưu hạn mức' : 'Thêm hạn mức'}
               </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="divide-y divide-gray-50">
               {budgets.map(b => (
-                <div key={b.id} className="p-6 bg-[#F8F9FA] rounded-[24px] flex justify-between items-center border border-transparent hover:border-indigo-100">
+                <div key={b.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="space-y-1"><p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{b.category}</p><p className="font-black text-[#1B2559] text-base">{utils.formatVND(b.amount)}</p></div>
                   <div className="flex gap-2"><button onClick={() => { setEditingId(b.id); setSettingsForm({...settingsForm, budgetCategory: b.category, budgetAmount: b.amount}); }} className="text-gray-400 hover:text-[#4318FF]"><Edit2 size={16}/></button><button type="button" aria-label={`Xóa hạn mức ${b.category}`} onClick={() => dbActions.deleteItem('budgets', b.id)} className="text-gray-400 hover:text-[#EE5D50]"><Trash2 size={16}/></button></div>
                 </div>

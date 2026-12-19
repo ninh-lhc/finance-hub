@@ -1,6 +1,6 @@
 import { getDocs, setDoc, writeBatch, increment, deleteField } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
-import { encodeJarSettings } from '../../logic/sixJars.js';
+import { encodeJarSettings, matchJar } from '../../logic/sixJars.js';
 import {
   normalizeWalletName,
   normalizeCategoryName,
@@ -176,9 +176,17 @@ export async function saveCategoryToFirestore({
     categoryType,
     newCatsList,
   });
+  const jar = editingId === null && categoryType === 'EXPENSE' && sixJars
+    ? matchJar(cleanName, sixJars.childCategory) : null;
+  const patch = { categories: newCategories };
+  if (jar) {
+    const assignments = new Map(sixJars.categoryJars);
+    assignments.set(cleanName, jar);
+    patch.sixJars = encodeJarSettings({ ...sixJars, categoryJars: [...assignments] });
+  }
   await setDoc(
     getDocRef('settings', 'general'),
-    { categories: newCategories },
+    patch,
     { merge: true },
   );
   return { outcome: 'saved' };

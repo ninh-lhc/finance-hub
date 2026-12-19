@@ -16,9 +16,9 @@ export default function useFinanceSettings({ user, getDocRef, syncCode }) {
     const unsubSettings = onSnapshot(
       getDocRef('settings', 'general'),
       (docSnap) => {
-        setJarConfig({ source: getDocRef, settings: decodeJarSettings(docSnap.data()?.sixJars) });
+        const data = docSnap.data();
+        setJarConfig({ source: getDocRef, settings: decodeJarSettings(data?.sixJars, data?.categories?.EXPENSE) });
         if (docSnap.exists()) {
-          const data = docSnap.data();
           if (data.categories) setCategories(data.categories);
           if (data.wallets) setWallets(data.wallets);
           if (data.walletBalances) setWalletBalances(data.walletBalances);

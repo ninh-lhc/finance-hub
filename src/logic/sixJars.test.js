@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSixJarPlan, decodeJarSettings, DEFAULT_JAR_SETTINGS, encodeJarSettings, suggestJarSettings } from './sixJars.js';
+import { buildSixJarPlan, decodeJarSettings, DEFAULT_JAR_SETTINGS, encodeJarSettings, missingJarIdeas, SIX_JARS, suggestJarSettings } from './sixJars.js';
 
 const expense = (category, amount) => ({ type: 'EXPENSE', category, amount });
 const salary = { type: 'INCOME', category: 'Lương', amount: 9_700_000 };
@@ -14,6 +14,34 @@ const input = {
 };
 
 describe('6 jars based on previous spending', () => {
+  it('assigns existing expenses across all six short labels without overriding later edits', () => {
+    expect(SIX_JARS.map(({ label }) => label)).toEqual(['Sinh hoạt', 'Dự phòng', 'Đầu tư', 'Học tập', 'Hưởng thụ', 'Hiếu hỉ']);
+    const categories = ['Khám Bệnh', 'Sửa xe', 'Mua vàng', 'Sách', 'Mua Sắm', 'Đám Tiệc',
+      'Con Cái', 'Chi hộ', 'Chuyển khoản đi', 'Chuyển khoản đến', 'Hoàn quỹ khẩn cấp'];
+    const old = { childCategory: 'Con Cái', assignmentVersion: 2, categoryJars: [{ category: 'Sửa xe', jar: 'needs' }] };
+    const settings = decodeJarSettings(old, categories);
+    expect(Object.fromEntries(settings.categoryJars)).toEqual({
+      'Khám Bệnh': 'needs', 'Sửa xe': 'savings', 'Mua vàng': 'freedom',
+      'Sách': 'education', 'Mua Sắm': 'play', 'Đám Tiệc': 'giving',
+    });
+    const manual = { ...settings, categoryJars: [['Sửa xe', 'needs']] };
+    expect(decodeJarSettings(encodeJarSettings(manual), categories)).toEqual(manual);
+  });
+  it('moves legacy ceremonies out of living costs and preserves subsequent choices', () => {
+    const old = { categoryJars: [['Đám Tiệc', 'needs'], ['Khám Bệnh', 'needs']] };
+    expect(decodeJarSettings(old).categoryJars).toEqual([['Đám Tiệc', 'giving'], ['Khám Bệnh', 'needs']]);
+    expect(decodeJarSettings(encodeJarSettings(old))).toEqual(old);
+  });
+
+  it('avoids duplicate suggestions and keeps new categories in their proposed jars', () => {
+    const ideas = missingJarIdeas(['Đám Tiệc', 'KHAM BENH', 'Ăn uống']);
+    const pairs = ideas.flatMap(({ id, ideas }) => ideas.map((name) => [name, id]));
+    const names = pairs.map(([name]) => name);
+    expect(names).not.toContain('Đám tiệc');
+    expect(names).not.toContain('Khám bệnh');
+    expect(names).not.toContain('Ăn uống');
+    expect(suggestJarSettings(names).categoryJars).toEqual(pairs);
+  });
   it('suggests the renamed jar for ceremonies and gifts using the saved jar ID', () => {
     const settings = suggestJarSettings(['Đám Tiệc', 'Quà tặng', 'Con Cái', 'Chi hộ']);
     expect(settings.categoryJars).toEqual([['Đám Tiệc', 'giving'], ['Quà tặng', 'giving']]);
@@ -44,20 +72,59 @@ describe('6 jars based on previous spending', () => {
     expect(plan).toMatchObject({ ready: true, available: 5_700_000, mappedPrevious: 500_000 });
     expect(plan.jars.find(({ id }) => id === 'play').limit).toBe(3_135_000);
   });
-  it('waits until there is salary and the child expense is fully paid', () => {
-    expect(buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000)] }).ready).toBe(false);
+  it('uses actual child payments once salary arrives', () => {
+    expect(buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000)] }))
+      .toMatchObject({ ready: true, estimated: false, available: 7_700_000 });
     expect(buildSixJarPlan({ ...input, transactions: [childPayment] }).ready).toBe(false);
     const plan = buildSixJarPlan({ ...input, transactions: [salary, expense('Chi cho con', 2_000_000), expense('Chi cho con', 2_000_000)] });
     expect(plan).toMatchObject({ ready: true, available: 5_700_000 });
     expect(plan.jars.map(({ limit }) => limit)).toEqual([3_135_000, 570_000, 570_000, 570_000, 570_000, 285_000]);
   });
 
-  it('uses the child category budget as the activation target without changing cash available', () => {
+  it('estimates from last month and retains early expenses on payday', () => {
+    const early = [expense('Ăn uống', 638_653), expense('Chi cho con', 1_000_000)];
+    const options = { ...input, previousSalary: 9_700_000, transactions: early };
+    const estimate = buildSixJarPlan(options);
+    expect(estimate).toMatchObject({ ready: true, estimated: true, salary: 0, childReserve: 3_000_000, available: 5_700_000 });
+    const actual = buildSixJarPlan({ ...options, salaryForBudget: 9_731_266, transactions: [...early, expense('Chi cho con', 3_000_000)] });
+    expect(actual).toMatchObject({ estimated: false, available: 5_731_266 });
+    expect([estimate, actual].map((plan) => plan.jars[0].spent)).toEqual([638_653, 638_653]);
+  });
+
+  it('deducts only the partial repayment, not its linked transfer or the funded expense', () => {
+    const goals = [{ id: 'fund', isEmergencyFund: true }];
+    const transfer = { type: 'INCOME', category: 'Chuyển khoản đến', amount: 1_000_000, goalId: 'fund', goalDelta: 1_000_000, fundRepaymentId: 'linked' };
+    const transactions = [
+      { ...salary, amount: 9_731_266 }, childPayment, transfer, expense('Chuyển khoản đi', 1_000_000),
+      { ...expense('Ăn uống', 2_000_000), goalId: 'fund', goalDelta: -2_000_000 },
+      expense('Ăn uống', 955_183),
+    ];
+    const repayments = [
+      { kind: 'borrow', payDate: '2026-11-20', amount: 1_000_000 },
+      { kind: 'borrow', payDate: '2026-12-01', amount: 500_000 },
+      { kind: 'helped', payDate: '2026-11-21', amount: 50_000 },
+    ];
+    const plan = buildSixJarPlan({ ...input, goals, transactions, repayments });
+    expect(plan).toMatchObject({ repaid: 1_000_000, available: 4_731_266 });
+    expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(3_776_083);
+  });
+
+  it('excludes direct and transferred emergency funds from the salary portion of child costs', () => {
+    const direct = { ...expense('Chi cho con', 1_000_000), goalId: 'fund', goalDelta: -1_000_000 };
+    const partial = expense('Chi cho con', 3_000_000);
+    const plan = buildSixJarPlan({ ...input, transactions: [salary, direct, partial],
+      goals: [{ id: 'fund', isEmergencyFund: true }], context: { funded: (row) => row === partial ? 500_000 : 0 } });
+    expect(plan).toMatchObject({ childPaid: 4_000_000, childDeduction: 2_500_000, available: 7_200_000 });
+  });
+
+  it('uses the child category budget only for the provisional reserve', () => {
     const options = { ...input, transactions: [salary, childPayment] };
     const budgets = [{ category: 'Chi cho con', amount: 4_500_000 }, { category: 'Ăn uống', amount: 1_000_000 }];
     expect(buildSixJarPlan({ ...options, budgets })).toMatchObject({
-      ready: false, childTarget: 4_500_000, available: 5_700_000,
+      ready: true, childTarget: 4_500_000, available: 5_700_000,
     });
+    expect(buildSixJarPlan({ ...options, budgets, previousSalary: 9_700_000, salaryForBudget: 0 }))
+      .toMatchObject({ estimated: true, available: 5_200_000 });
     expect(buildSixJarPlan({ ...options, budgets: budgets.slice(1) })).toMatchObject({
       ready: true, childTarget: 4_000_000, available: 5_700_000,
     });
