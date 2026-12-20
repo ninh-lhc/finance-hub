@@ -148,13 +148,21 @@ function BudgetOverview({ plan, children }) {
     ['Nhận thêm cùng ngày lương', row => row.date === flow.payday],
     ['Nhận thêm sau lương', row => row.date > flow.payday],
   ] : [['Đã nhận trước lương', () => true]];
+  const receiptList = (label, rows, amount) => rows.length > 0 && (
+    <details key={label}>
+      <summary className="cursor-pointer">{line(label, amount)}</summary>
+      {rows.map((row, i) => <div className="pl-3 py-1" key={row.id || i}>
+        {line([row.date, row.category, row.note, row.wallet].filter(Boolean).join(' · '), Number(row.amount))}
+      </div>)}
+    </details>
+  );
   return (
     <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
       <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
         <span className="w-full sm:w-auto">Tổng chia 6 hũ
           <strong className="mt-1 block text-xl text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong>
         </span>
-        <span>Đã chi từ đầu tháng<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
+        <span>Đã chi trong 6 hũ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
         <span>Khả dụng cuối kỳ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.available)}</strong></span>
         <span className="ml-auto">Nguồn tiền & đối chiếu</span>
         <ChevronDown size={16} aria-hidden="true" />
@@ -165,18 +173,15 @@ function BudgetOverview({ plan, children }) {
           {line('Lương thực nhận', flow.salary)}
           {groups.map(([label, test]) => {
             const rows = flow.receipts.filter(test);
-            if (!rows.length) return null;
-            return <div key={label}>
-              {line(label, rows.reduce((sum, row) => sum + Number(row.amount), 0))}
-              {rows.map((row, i) => <div className="pl-3 py-1" key={row.id || i}>
-                {line([row.date, row.category, row.note, row.wallet].filter(Boolean).join(' · '), Number(row.amount))}
-              </div>)}
-            </div>;
+            return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
           })}
+          {receiptList('Thu nợ / hoàn ứng', flow.recoveries, flow.recovered)}
           {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
           {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}
           {!!flow.transfers && line('Chuyển ví chênh lệch', flow.transfers)}
-          {line('Chi ngoài 6 hũ (gồm chi cho con)', -flow.outside)}
+          {!!plan.childPaid && line('Chi cho con', -plan.childPaid)}
+          {!!flow.advances && line('Chi hộ', -flow.advances)}
+          {!!flow.otherPaid && line('Khoản khác ngoài 6 hũ', -flow.otherPaid)}
         </div>
         <div className="space-y-2">
           {ready && line('Tổng chia 6 hũ', plan.pool)}
@@ -184,7 +189,7 @@ function BudgetOverview({ plan, children }) {
           {line('Tiền khả dụng', plan.available)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
-          <p>Tiền nhận lại và tiền mượn chỉ làm thay đổi số dư. Chuyển giữa các ví không làm tăng tổng tiền.</p>
+          <p>Mở từng khoản nhận để xem ngày, nội dung và ví. Mượn và trả quỹ chỉ thay đổi tiền khả dụng.</p>
           <p>Số dư đầu tháng được tính ngược từ số dư ví và các giao dịch đã ghi.</p>
         </div>
         {children}

@@ -1,7 +1,7 @@
 import { isSalary } from './salaryPeriods.js';
 import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
-import { buildSalaryPicture, isSalaryExpense, repaymentTotal } from './salaryPicture.js';
+import { buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 
 export const SIX_JARS = [
   { id: 'needs', label: 'Sinh hoạt', weight: 55, ideas: ['Ăn uống', 'Di chuyển', 'Hóa đơn', 'Khám bệnh', 'Thuốc men', 'Đồ dùng gia đình'] },
@@ -129,7 +129,8 @@ function splitBalance(amount) {
 function cashFlow(rows, wallets, goals) {
   const active = wallets && new Set(wallets);
   const funds = new Map((goals || []).filter(g => !active || active.has(g.wallet)).map(g => [g.id, g]));
-  const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0 };
+  const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0,
+    advances: 0, recoveries: [], recovered: 0 };
   for (const row of rows) {
     const goal = funds.get(row.goalId);
     const delta = goal ? readGoalBalanceLink(row, goal).goalDelta : 0;
@@ -144,15 +145,21 @@ function cashFlow(rows, wallets, goals) {
     else if (isSalary(row) && value > 0) {
       flow.salary += value;
       if (!flow.payday || row.date < flow.payday) flow.payday = row.date;
+    } else if (value > 0 && row.category === PASS_THROUGH_INCOME) {
+      flow.recoveries.push(row);
+      flow.recovered += value;
     } else if (value > 0) flow.receipts.push(row);
-    else flow.paid -= value;
+    else {
+      flow.paid -= value;
+      if (row.category === PASS_THROUGH_EXPENSE) flow.advances -= value;
+    }
   }
   return flow;
 }
 
 export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, locked = 0 }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
-  const childPaid = transactions.reduce((sum, row) => row.type === 'EXPENSE' && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
+  const childPaid = transactions.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
   const repaid = buildSalaryPicture({ transactions, goals, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
   const actual = jarSpending(transactions, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
@@ -163,6 +170,7 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   flow.receipts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const spent = SIX_JARS.reduce((sum, { id }) => sum + (actual.get(id) || 0), 0);
   flow.outside = flow.paid - spent;
+  flow.otherPaid = flow.outside - childPaid - flow.advances;
   const pool = ready ? Math.max(0, available + spent) : 0;
   const limits = splitBalance(pool);
   const previous = jarSpending(previousTransactions, goals, assignments, settings.childCategory);

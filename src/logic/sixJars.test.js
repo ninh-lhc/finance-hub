@@ -238,3 +238,18 @@ it('reconciles a late salary, receipts, fund movements and a later month', () =>
   expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(plan.available);
   expect(buildJarHistory({ ...options, walletTotal: 11300010 }).difference).toBe(10);
 });
+
+it('separates advances, recoveries and child expenses without changing the wallet total', () => {
+  const transactions = [
+    { ...salary, date: '2026-11-10' }, childPayment,
+    { ...expense('Chi hộ', 500000), wallet: 'Bank' },
+    { type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 300000, wallet: 'Cash', date: '2026-11-05' },
+    { type: 'INCOME', category: 'Thưởng', amount: 150000, date: '2026-11-15' },
+    expense('Ăn uống', 100000), expense('Chưa gán', 50000),
+  ];
+  const plan = buildSixJarPlan({ ...input, transactions, walletTotal: 5500000 });
+  expect(plan.flow).toMatchObject({ advances: 500000, recovered: 300000, otherPaid: 50000,
+    receipts: [transactions[4]], recoveries: [transactions[3]], opening: 0 });
+  expect(plan.pool).toBe(5600000);
+  expect(plan.pool - plan.spent).toBe(plan.available);
+});
