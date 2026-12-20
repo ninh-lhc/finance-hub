@@ -61,9 +61,9 @@ details[open] > .six-jar-toggle > svg {
 }
 
 .six-jar-card[data-jar="needs"] { --jar-accent: #38bdf8; }
-.six-jar-card[data-jar="savings"] { --jar-accent: #34d399; }
-.six-jar-card[data-jar="freedom"] { --jar-accent: #a78bfa; }
-.six-jar-card[data-jar="education"] { --jar-accent: #fbbf24; }
+.six-jar-card[data-jar="health"] { --jar-accent: #34d399; }
+.six-jar-card[data-jar="tech"] { --jar-accent: #a78bfa; }
+.six-jar-card[data-jar="shopping"] { --jar-accent: #fbbf24; }
 .six-jar-card[data-jar="play"] { --jar-accent: #f472b6; }
 .six-jar-card[data-jar="giving"] { --jar-accent: #fb923c; }
 

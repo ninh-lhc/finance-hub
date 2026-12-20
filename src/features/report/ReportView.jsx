@@ -4,7 +4,6 @@ import utils from '../../utils/format.js';
 import { DeltaLabel } from '../dashboard/MonthComparisonPanel.jsx';
 import { transactionsForCategory } from '../../logic/monthReport.js';
 import PeriodOverview from './PeriodOverview.jsx';
-import BudgetSnapshot from './BudgetSnapshot.jsx';
 
 function monthTag(month, year, selectedYear) {
   const label = `T${month + 1}`;
@@ -109,8 +108,6 @@ export default function ReportView({
   reimbursementLinks,
   onMatchReimbursement,
   wallets,
-  budgets = [],
-  onOpenBudgets,
   goals = [],
   fundRepayments = [],
 }) {
@@ -190,19 +187,6 @@ export default function ReportView({
         handleEditTransaction={handleEditTransaction}
         goals={goals}
         fundRepayments={fundRepayments}
-        afterStats={(
-          <BudgetSnapshot
-            key={`${selectedYear}-${selectedMonth}`}
-            budgets={budgets}
-            expenseCategories={report?.expenseCategories || []}
-            samePeriodReady={Boolean(report?.samePeriodReady)}
-            ready={Boolean(report?.ready)}
-            monthLabel={`Tháng ${selectedMonth + 1}/${selectedYear}`}
-            previousLabel={previousLabel || 'Tháng trước'}
-            onOpenCategory={(name) => onOpenLedger('EXPENSE', name)}
-            onOpenBudgets={onOpenBudgets}
-          />
-        )}
       />
 
       {report?.ready && (

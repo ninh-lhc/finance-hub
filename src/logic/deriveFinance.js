@@ -1,5 +1,5 @@
 import utils from '../utils/format.js';
-import { THEME, CHART_COLORS } from '../constants/theme.js';
+import { CHART_COLORS } from '../constants/theme.js';
 import { filterByYearMonth, isCountedExpense, isCountedIncome, previousPeriod } from './monthComparison.js';
 import { buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
@@ -66,7 +66,6 @@ export const deriveFinanceLogic = ({
   categories,
   annualSelectedMonth,
   goals,
-  budgets,
   fundRepayments = [],
   outstandingBorrow,
   context,
@@ -154,15 +153,6 @@ export const deriveFinanceLogic = ({
        return currPercent > prevPercent ? current : prev;
     });
   }
-
-  const budgetProgress = (budgets || []).map(b => {
-    const currentSpent = monthData.filter(t => t.type === 'EXPENSE' && t.category === b.category).reduce((s, t) => s + Number(t.amount), 0);
-    const percent = b.amount > 0 ? (currentSpent / b.amount) * 100 : 0;
-    let statusColor = THEME.success;
-    if (percent >= 90) statusColor = THEME.error;
-    else if (percent >= 75) statusColor = THEME.warning;
-    return { ...b, currentSpent, percent, statusColor };
-  }).sort((a, b) => b.percent - a.percent);
 
   const currentRealDate = new Date();
   const isCurrentMonthView = selectedYear === currentRealDate.getFullYear() && selectedMonth === currentRealDate.getMonth();
@@ -302,7 +292,7 @@ export const deriveFinanceLogic = ({
   const spendableBal = globalBal - totalGoalsAmount;
 
   return {
-    monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, fullWalletList, priorityGoal, budgetProgress,
+    monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
     totalGoalsAmount, spendableBal, isCurrentMonthView,
     salaryPicture,

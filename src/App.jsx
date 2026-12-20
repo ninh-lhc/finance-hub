@@ -40,9 +40,7 @@ import {
   deleteTransactionFromFirestore,
 } from './services/finance/transactionService.js';
 import {
-  isBudgetFormReady,
   isGoalFormReady,
-  buildBudgetPayload,
   buildGoalPayload,
 } from './logic/planningEntities.js';
 import {
@@ -53,7 +51,6 @@ import {
   goalAmountWasEdited,
 } from './logic/goalMovement.js';
 import {
-  saveBudgetToFirestore,
   saveGoalToFirestore,
   deleteBudgetFromFirestore,
   deleteGoalFromFirestore,
@@ -375,21 +372,29 @@ export default function App() {
         categories,
         annualSelectedMonth,
         goals,
-        budgets,
         fundRepayments,
         outstandingBorrow,
         context: financeContext,
       }),
-    [transactions, annualTransactions, previousBoundaryTransactions, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, budgets, fundRepayments, outstandingBorrow, financeContext],
+    [transactions, annualTransactions, previousBoundaryTransactions, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
   const sixJarPlan = useMemo(() => {
     if (!sixJars || !history || !transactionsReady) return null;
-    return buildJarHistory({
+    const plan = buildJarHistory({
       settings: sixJars, transactions, history, goals, repayments: fundRepayments,
       wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount,
       year: selectedYear, month: selectedMonth,
     });
-  }, [wallets, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, selectedYear, selectedMonth]);
+    if (coreLogic.isCurrentMonthView) {
+      const balances = new Map(wallets.map(name => [name, Number(walletBalances[name] || 0)]));
+      for (const goal of goals) {
+        if (balances.has(goal.wallet)) balances.set(goal.wallet, balances.get(goal.wallet) - Number(goal.amount || 0));
+      }
+      plan.walletParts = [...balances].filter(([, amount]) => amount !== 0);
+      if (plan.ready) plan.jarDifference = plan.remainingTotal - coreLogic.spendableBal;
+    }
+    return plan;
+  }, [wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
@@ -948,13 +953,6 @@ export default function App() {
     setShowModal(true);
   };
 
-  const handleSaveBudget = async () => {
-     if (!user || !isBudgetFormReady(settingsForm)) return;
-     const payload = buildBudgetPayload({ form: settingsForm });
-     await saveBudgetToFirestore({ getCollectionRef, getDocRef, payload, editingId });
-     cancelEdit(); showToast('Đã lưu hạn mức ngân sách', 'success');
-  };
-
   const handleSaveWallet = async () => {
      const cleanName = normalizeWalletName(settingsForm.walletName);
      if (!cleanName) return;
@@ -1143,28 +1141,20 @@ export default function App() {
               setWalletView={setWalletView}
               selectedWalletDetail={selectedWalletDetail}
               setSelectedWalletDetail={setSelectedWalletDetail}
-              budgets={budgets}
               setActiveTab={setActiveTab}
               setActiveSettingTab={setActiveSettingTab}
               cancelEdit={cancelEdit}
               generateDashboardAdvice={generateDashboardAdvice}
               monthComparison={monthComparison}
               comparisonReady={comparisonReady}
-              combinedBudgetReady={Boolean(sixJarPlan)}
               sixJarsPanel={user ? (
                 <SixJarsPanel
                   key={syncCode || user.uid}
                   settings={sixJars}
                   categories={categories.EXPENSE}
                   plan={sixJarPlan}
-                  budgetProgress={logic.budgetProgress}
                   transactions={logic.monthData}
                   onOpenTransaction={handleEditTransaction}
-                  onOpenBudgets={() => {
-                    setActiveTab('settings');
-                    setActiveSettingTab('budget');
-                    cancelEdit();
-                  }}
                   onSave={async (settings, additions = []) => {
                     try {
                       const settingsRef = getDocRef('settings', 'general');
@@ -1175,7 +1165,7 @@ export default function App() {
                           sixJars: encodeJarSettings(settings),
                           categories: {
                             ...stored,
-                            EXPENSE: [...new Set([...expenseCategories, settings.childCategory, ...additions])],
+                            EXPENSE: [...new Set([...expenseCategories, ...categories.EXPENSE, settings.childCategory, ...additions])],
                           },
                         }, { merge: true });
                       });
@@ -1247,14 +1237,8 @@ export default function App() {
                 }
               }}
               wallets={wallets}
-              budgets={budgets}
               goals={goals}
               fundRepayments={fundRepayments}
-              onOpenBudgets={() => {
-                setActiveTab('settings');
-                setActiveSettingTab('budget');
-                cancelEdit();
-              }}
               onOpenLedger={(type, category) => {
                 setFilterType(type);
                 setFilterCategory(category);
@@ -1306,13 +1290,11 @@ export default function App() {
               setSettingsForm={setSettingsForm}
               editingId={editingId}
               setEditingId={setEditingId}
-              budgets={budgets}
               wallets={wallets}
               walletBalances={walletBalances}
               categories={categories}
               goals={goals}
               logic={logic}
-              handleSaveBudget={handleSaveBudget}
               handleSaveWallet={handleSaveWallet}
               handleDeleteWallet={handleDeleteWallet}
               handleSaveCategory={handleSaveCategory}

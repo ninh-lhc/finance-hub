@@ -3,24 +3,25 @@ import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
 import { buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 
+export const GIVING_AMOUNT = 500_000;
 export const SIX_JARS = [
-  { id: 'needs', label: 'Sinh hoạt', weight: 55, ideas: ['Ăn uống', 'Di chuyển', 'Hóa đơn', 'Khám bệnh', 'Thuốc men', 'Đồ dùng gia đình'] },
-  { id: 'savings', label: 'Dự phòng', weight: 10, ideas: ['Sửa nhà', 'Sửa xe', 'Thiết bị gia đình'] },
-  { id: 'freedom', label: 'Đầu tư', weight: 10, ideas: ['Đầu tư định kỳ', 'Mua vàng', 'Chứng chỉ quỹ'] },
-  { id: 'education', label: 'Học tập', weight: 10, ideas: ['Sách', 'Khóa học', 'Ngoại ngữ'] },
-  { id: 'play', label: 'Hưởng thụ', weight: 10, ideas: ['Mua sắm', 'Giải trí', 'Du lịch', 'Cà phê'] },
-  { id: 'giving', label: 'Hiếu hỉ', weight: 5, ideas: ['Đám tiệc', 'Quà tặng', 'Biếu gia đình', 'Từ thiện'] },
+  { id: 'needs', label: 'Sinh hoạt', weight: 50, ideas: ['Ăn uống', 'Thực phẩm', 'Di chuyển', 'Hóa đơn', 'Gia dụng', 'Sửa chữa'] },
+  { id: 'health', label: 'Sức khỏe', weight: 10, ideas: ['Khám bệnh', 'Xét nghiệm', 'Thuốc men', 'Chăm sóc'] },
+  { id: 'tech', label: 'Công nghệ', weight: 15, ideas: ['Sách', 'Ebook', 'Trí tuệ nhân tạo', 'Phần mềm', 'Dịch vụ số', 'Học tập'] },
+  { id: 'shopping', label: 'Mua sắm', weight: 10, ideas: ['Mua sắm', 'Đồ cá nhân', 'Điện tử', 'Phụ kiện', 'Thiết bị', 'Mua khác'] },
+  { id: 'play', label: 'Giải trí', weight: 15, ideas: ['Giải trí', 'Game', 'Đi chơi', 'Ăn ngoài', 'Phim ảnh', 'Du lịch'] },
+  { id: 'giving', label: 'Hiếu hỉ', weight: 0, ideas: ['Đám tiệc', 'Thăm hỏi', 'Quà tặng', 'Đóng góp', 'Lễ Tết'] },
 ];
 
 export const DEFAULT_JAR_SETTINGS = {
   childCategory: 'Chi cho con',
-  childTarget: 4_000_000,
+
   categoryJars: SIX_JARS.flatMap(({ id, ideas }) => ideas.map((name) => [name, id])),
 };
 
 // Firestore supports arrays of objects but rejects arrays of tuples.
 export function encodeJarSettings(settings) {
-  return { ...settings, assignmentVersion: 3, categoryJars: settings.categoryJars.map(([category, jar]) => ({ category, jar })) };
+  return { ...settings, assignmentVersion: 4, categoryJars: settings.categoryJars.map(([category, jar]) => ({ category, jar })) };
 }
 
 export function decodeJarSettings(settings, categories = []) {
@@ -28,11 +29,11 @@ export function decodeJarSettings(settings, categories = []) {
   const { assignmentVersion = 1, ...config } = settings;
   const assignments = new Map((config.categoryJars || []).map((entry) =>
     Array.isArray(entry) ? entry : [entry.category, entry.jar]));
-  if (assignmentVersion < 3) {
+  if (assignmentVersion < 4) {
     for (const category of new Set([...categories, ...assignments.keys()])) {
       const jar = matchJar(category, config.childCategory);
       if (!jar) assignments.delete(category);
-      else if (!assignments.has(category) || assignments.get(category) === 'needs') assignments.set(category, jar);
+      else assignments.set(category, jar);
     }
   }
   return { ...config, categoryJars: [...assignments] };
@@ -41,6 +42,11 @@ export function decodeJarSettings(settings, categories = []) {
 function normalizeCategory(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
     .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Offer the new categories without writing to Firestore on login.
+export function withJarCategories(categories) {
+  return [...categories, ...missingJarIdeas(categories).flatMap(group => group.ideas)];
 }
 
 export function missingJarIdeas(categories) {
@@ -52,10 +58,11 @@ export function missingJarIdeas(categories) {
 
 const categoryRules = [
   ['giving', /\b(hieu hi|dam tiec|dam cuoi|dam gio|dam tang|tiec cuoi|mung cuoi|li xi|tu thien|quyen gop|ung ho|cho di|qua tang|bieu tang|bieu gia dinh)\b/],
-  ['freedom', /\b(dau tu|chung khoan|co phieu|trai phieu|tu do tai chinh|mua vang|chung chi quy|tich san)\b/],
-  ['savings', /\b(tiet kiem|du phong|khan cap|tich luy|mua lon|sua nha|sua xe|thiet bi gia dinh)\b/],
-  ['education', /\b(hoc tap|hoc phi|khoa hoc|giao duc|sach|ky nang|ngoai ngu)\b/],
-  ['play', /\b(giai tri|du lich|huong thu|ca phe|mua sam|so thich|xem phim)\b/],
+  ['giving', /\b(quy co quan|cong doan|dong gop|tham hoi|le tet)\b/],
+  ['health', /\b(kham|benh|y te|thuoc|xet nghiem|suc khoe)\b/],
+  ['tech', /\b(ebook|e book|ai|chatgpt|gemini|grok|claude|patreon|phan mem|hoc tap|hoc phi|khoa hoc|giao duc|sach|ngoai ngu)\b/],
+  ['shopping', /\b(mua sam|may moc|dien tu|thiet bi|phu kien|shopee|tiktok|mua vang)\b/],
+  ['play', /\b(game|giai tri|du lich|huong thu|ca phe|so thich|xem phim)\b/],
 ];
 
 const ideaJars = new Map(DEFAULT_JAR_SETTINGS.categoryJars.map(([name, id]) => [normalizeCategory(name), id]));
@@ -63,7 +70,7 @@ const ideaJars = new Map(DEFAULT_JAR_SETTINGS.categoryJars.map(([name, id]) => [
 export function matchJar(category, childCategory) {
   const key = normalizeCategory(category);
   if (key === normalizeCategory(childCategory || '') ||
-    /^(chi ho|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?|con cai|chi cho con)$/.test(key)) return null;
+    /^(chi ho|thu ho|cho vay|tra no|dau tu|tiet kiem|quy du phong|quy khan cap|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?|con cai|chi cho con)$/.test(key)) return null;
   return ideaJars.get(key) || categoryRules.find(([, pattern]) => pattern.test(key))?.[0] || 'needs';
 }
 
@@ -93,7 +100,7 @@ function jarSpending(transactions, goals, assignments, childCategory) {
 }
 
 // Allocate in whole đồng. A transfer can only use the donor's unspent balance.
-const donorOrder = ['play', 'savings', 'giving', 'education', 'needs', 'freedom'];
+const donorOrder = ['play', 'shopping', 'tech', 'giving', 'needs', 'health'];
 
 function balanceJars(jars) {
   const transfers = [];
@@ -118,11 +125,13 @@ function balanceJars(jars) {
   return transfers;
 }
 
-function splitBalance(amount) {
+function splitBalance(pool) {
+  const giving = Math.min(pool, GIVING_AMOUNT);
+  const amount = pool - giving;
   const parts = SIX_JARS.map(({ weight }) => ({ value: Math.floor(amount * weight / 100), fraction: (amount * weight) % 100 }));
   const extra = amount - parts.reduce((sum, part) => sum + part.value, 0);
   for (const part of [...parts].sort((a, b) => b.fraction - a.fraction).slice(0, extra)) part.value++;
-  return parts.map((part) => part.value);
+  return parts.map((part, i) => SIX_JARS[i].id === 'giving' ? giving : part.value);
 }
 
 // Reverse only recorded movements. A balance edit is not a new income.
@@ -184,8 +193,11 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
     if (!ready) Object.assign(jar, { allocation: 0, remaining: 0, shortfall: 0 });
     jar.share = jar.remaining;
   }
+  const remainingTotal = jars.reduce((sum, jar) => sum + jar.remaining, 0);
+  const jarDifference = ready ? remainingTotal - available : null;
 
   return {
+    remainingTotal, jarDifference,
     flow, ready, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
     previousUnassigned: previous.get('') || 0,
     jars,
@@ -210,16 +222,5 @@ export function buildJarHistory({ history, ...options }) {
   });
   const prior = cashFlow(history.filter(entry => entry.period < current).flatMap(entry => entry.transactions), options.wallets, options.goals);
   plan.difference = plan.walletTotal - prior.net - plan.flow.net;
-  // Previous spending affects suggestions only.
-  const assignments = new Map(options.settings.categoryJars);
-  const recent = [1, 2, 3].map((offset) => byMonth.get(periodKey(year, month - offset)))
-    .filter(Boolean).map((transactions) => jarSpending(transactions, options.goals,
-      assignments, options.settings.childCategory));
-  const totals = SIX_JARS.map(({ id }) => recent.reduce((sum, item) => sum + (item.get(id) || 0), 0));
-  const total = totals.reduce((sum, amount) => sum + amount, 0);
-  const suggestions = recent.length === 3 && total > 0 ? SIX_JARS.map(({ id, label, weight }, i) => ({
-    id, label, weight, average: Math.round(totals[i] / 3),
-    suggested: (weight + totals[i] * 100 / total) / 2,
-  })) : [];
-  return { ...plan, suggestions };
+  return plan;
 }

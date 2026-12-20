@@ -367,7 +367,6 @@ export default function DashboardView(props) {
     setWalletView,
     selectedWalletDetail,
     setSelectedWalletDetail,
-    budgets,
     setActiveTab,
     setActiveSettingTab,
     cancelEdit,
@@ -376,20 +375,13 @@ export default function DashboardView(props) {
     handleEditTransaction,
     comparisonReady,
     sixJarsPanel,
-    combinedBudgetReady,
   } = props;
 
   const [activeDay, setActiveDay] = useState(null);
-  const [selectedBudgetCategory, setSelectedBudgetCategory] = useState(null);
   const openReport = () => setActiveTab('report');
   const openGoalSettings = () => {
     setActiveTab('settings');
     setActiveSettingTab('goal');
-    cancelEdit();
-  };
-  const openBudgetSettings = () => {
-    setActiveTab('settings');
-    setActiveSettingTab('budget');
     cancelEdit();
   };
 
@@ -713,7 +705,7 @@ export default function DashboardView(props) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <div className="bg-white rounded-[24px] sm:rounded-[32px] p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col min-w-0 h-full">
           <div className="flex justify-between items-center mb-4 sm:mb-6 shrink-0 gap-3">
             <h4 className="text-xs font-black text-[#1B2559] uppercase tracking-widest">Giao dịch mới nhất</h4>
@@ -747,69 +739,6 @@ export default function DashboardView(props) {
           </div>
         </div>
 
-        {!combinedBudgetReady && <div className="bg-white rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-sm border border-gray-100 min-w-0 h-full flex flex-col">
-        {selectedBudgetCategory ? (
-          <div className="flex flex-col min-h-0 flex-1">
-            <button type="button" onClick={() => setSelectedBudgetCategory(null)} className="min-h-11 text-[10px] font-black text-[#4318FF] uppercase tracking-widest flex items-center gap-1 mb-4 self-start">
-              <ChevronLeft size={14} /> Quay lại · {selectedBudgetCategory}
-            </button>
-            <div className="space-y-2 overflow-y-auto pr-1 custom-scrollbar">
-              {logic.monthData.filter((item) => item.type === 'EXPENSE' && item.category === selectedBudgetCategory).length === 0 ? (
-                <p className="text-xs font-bold text-gray-400">Không có khoản chi.</p>
-              ) : logic.monthData.filter((item) => item.type === 'EXPENSE' && item.category === selectedBudgetCategory).map((item) => (
-                <button key={item.id} type="button" onClick={() => handleEditTransaction(item)} className="w-full text-left border border-gray-50 rounded-xl bg-[#F8F9FA] p-3 min-h-11">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-[11px] font-black text-[#1B2559] uppercase truncate">{item.note || item.category}</p>
-                    <span className="text-[11px] font-black text-[#EE5D50] shrink-0">-{utils.formatVND(item.amount)}</span>
-                  </div>
-                  <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase">{utils.formatDisplayDate(item.date)} · {item.linkedWallet || item.wallet}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-        <>
-        <h4 className="text-sm font-black text-[#1B2559] uppercase tracking-widest mb-5 sm:mb-8">Tiến độ Ngân sách T{selectedMonth + 1}</h4>
-        <div className="grid grid-cols-1 gap-4 sm:gap-6">
-          {logic.budgetProgress.map((item) => {
-            const left = item.amount - item.currentSpent;
-            return (
-              <button key={item.id} type="button" onClick={() => setSelectedBudgetCategory(item.category)} className="bg-[#F8F9FA] p-4 sm:p-5 rounded-[24px] border border-transparent hover:border-gray-200 transition-all min-w-0 text-left">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-2 mb-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-[#1B2559] uppercase flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: logic.getCategoryColor(item.category) }} />
-                      <span className="truncate">{item.category}</span>
-                    </p>
-                    <p className="text-[10px] font-bold text-gray-400 mt-1">Hạn mức: {utils.formatVND(item.amount)}</p>
-                  </div>
-                  <div className="text-right">
-                    <span className={`text-base font-black ${item.percent >= 90 ? 'text-[#EE5D50]' : 'text-[#1B2559]'}`}>{utils.formatVND(item.currentSpent)}</span>
-                    <p className={`text-[10px] font-black mt-0.5 ${left < 0 ? 'text-[#EE5D50]' : 'text-gray-400'}`}>
-                      {left < 0 ? `Vượt ${utils.formatVND(-left)}` : `Còn ${utils.formatVND(left)} · đã dùng ${item.percent.toFixed(0)}%`}
-                    </p>
-                  </div>
-                </div>
-                <ProgressBar value={item.currentSpent} max={item.amount} color={item.statusColor} height="h-2.5" />
-              </button>
-            );
-          })}
-          {budgets.length === 0 && (
-            <div className="col-span-full py-8 sm:py-10 px-4 sm:px-6 flex flex-col items-center justify-center text-center rounded-[24px] border border-dashed border-gray-200 bg-[#F8F9FA]">
-              <div className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center text-[#4318FF] mb-3 border border-indigo-50 shadow-sm">
-                <Wallet size={22} strokeWidth={1.75} />
-              </div>
-              <p className="text-xs font-black text-[#1B2559] uppercase tracking-widest">Chưa có ngân sách</p>
-              <p className="text-[10px] font-bold text-gray-400 mt-2 max-w-md leading-relaxed">
-                Vào Cài đặt → Ngân sách để thiết lập hạn mức theo từng danh mục chi tiêu.
-              </p>
-              <DashboardSetupButton onClick={openBudgetSettings}>Thiết lập ngân sách</DashboardSetupButton>
-            </div>
-          )}
-        </div>
-        </>
-        )}
-        </div>}
       </div>
     </div>
   );

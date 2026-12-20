@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { onSnapshot } from 'firebase/firestore';
-import { decodeJarSettings } from '../logic/sixJars.js';
+import { decodeJarSettings, withJarCategories } from '../logic/sixJars.js';
 
 export default function useFinanceSettings({ user, getDocRef, syncCode }) {
   const [categories, setCategories] = useState({
@@ -17,9 +17,12 @@ export default function useFinanceSettings({ user, getDocRef, syncCode }) {
       getDocRef('settings', 'general'),
       (docSnap) => {
         const data = docSnap.data();
-        setJarConfig({ source: getDocRef, settings: decodeJarSettings(data?.sixJars, data?.categories?.EXPENSE) });
+        const stored = data?.categories;
+        const expenses = data?.sixJars && (data.sixJars.assignmentVersion || 1) < 4
+          ? withJarCategories(stored?.EXPENSE || []) : stored?.EXPENSE;
+        setJarConfig({ source: getDocRef, settings: decodeJarSettings(data?.sixJars, expenses) });
         if (docSnap.exists()) {
-          if (data.categories) setCategories(data.categories);
+          if (stored) setCategories({ ...stored, EXPENSE: expenses });
           if (data.wallets) setWallets(data.wallets);
           if (data.walletBalances) setWalletBalances(data.walletBalances);
         }

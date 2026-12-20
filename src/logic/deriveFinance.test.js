@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { deriveFinanceLogic, deriveTransactionView } from './deriveFinance.js';
-import { THEME } from '../constants/theme.js';
 
 const FIXED_NOW = new Date('2026-06-15T12:00:00');
 
@@ -154,7 +153,7 @@ describe('deriveFinanceLogic', () => {
       expect(result.priorityGoal.name).toBe('High');
     });
 
-    it('computes budget progress and warning status color', () => {
+    it('ignores legacy category limits', () => {
       vi.useFakeTimers();
       vi.setSystemTime(FIXED_NOW);
 
@@ -166,9 +165,8 @@ describe('deriveFinanceLogic', () => {
         budgets: [{ id: 'b1', category: 'Ăn uống', amount: 1_000 }],
       }));
 
-      expect(result.budgetProgress[0].currentSpent).toBe(800);
-      expect(result.budgetProgress[0].percent).toBe(80);
-      expect(result.budgetProgress[0].statusColor).toBe(THEME.warning);
+      expect(result).not.toHaveProperty('budgetProgress');
+      expect(result.expense).toBe(800);
     });
   });
 

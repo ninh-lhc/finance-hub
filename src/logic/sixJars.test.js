@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildJarHistory } from './sixJars.js';
-import { buildSixJarPlan, decodeJarSettings, DEFAULT_JAR_SETTINGS, encodeJarSettings, missingJarIdeas, SIX_JARS, suggestJarSettings } from './sixJars.js';
+import { buildSixJarPlan, decodeJarSettings, withJarCategories, DEFAULT_JAR_SETTINGS, encodeJarSettings, missingJarIdeas, SIX_JARS, suggestJarSettings } from './sixJars.js';
 
 const expense = (category, amount) => ({ type: 'EXPENSE', category, amount });
 const salary = { type: 'INCOME', category: 'Lương', amount: 9_700_000 };
@@ -36,13 +36,13 @@ describe('monthly jar transfers', () => {
   });
   const income = { ...salary, amount: 6_000_000 };
   it('uses multiple sources, preserves total and reverses automatically after edits', () => {
-    const transactions = [income, expense('Sách', 1_500_000)];
+    const transactions = [income, expense('Khám bệnh', 1_500_000)];
     const plan = buildSixJarPlan({ ...input, walletTotal: 4_500_000, transactions });
     expect(plan.transfers).toEqual([
-      { from: 'play', to: 'education', amount: 600_000 },
-      { from: 'savings', to: 'education', amount: 300_000 },
+      { from: 'play', to: 'health', amount: 825_000 },
+      { from: 'shopping', to: 'health', amount: 125_000 },
     ]);
-    expect(plan.jars[3]).toMatchObject({ shortfall: 900_000, remaining: 0, limit: 1_500_000 });
+    expect(plan.jars[1]).toMatchObject({ shortfall: 950_000, remaining: 0, limit: 1_500_000 });
     expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(4_500_000);
     expect(buildSixJarPlan({ ...input, transactions: [income] }).transfers).toEqual([]);
   });
@@ -64,7 +64,7 @@ describe('monthly jar transfers', () => {
     const plan = buildJarHistory({ ...input, month: 11, history, transactions, walletTotal: 4_776_083,
       repayments: [{ kind: 'borrow', payDate: '2026-12-19', amount: 1_000_000 }] });
     expect(plan.transfers).toEqual([]);
-    expect(plan.jars[4]).toMatchObject({ limit: 573_126, spent: 46_530, remaining: 526_596 });
+    expect(plan.jars[3]).toMatchObject({ limit: 523_126, spent: 46_530, remaining: 476_596 });
     expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(4_776_083);
   });
 
@@ -73,28 +73,28 @@ describe('monthly jar transfers', () => {
     history[0].transactions = [{ ...income, date: '2026-08-15' }, expense('Ăn uống', 300_000)];
     const plan = buildJarHistory({ ...input, history, transactions: [] });
     expect(plan.available).toBe(0);
-    expect(plan.suggestions[0].average).toBe(100_000);
+    expect(plan).not.toHaveProperty('suggestions');
     expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(0);
   });
 });
 
 describe('6 jars based on previous spending', () => {
   it('assigns existing expenses across all six short labels without overriding later edits', () => {
-    expect(SIX_JARS.map(({ label }) => label)).toEqual(['Sinh hoạt', 'Dự phòng', 'Đầu tư', 'Học tập', 'Hưởng thụ', 'Hiếu hỉ']);
+    expect(SIX_JARS.map(({ label }) => label)).toEqual(['Sinh hoạt', 'Sức khỏe', 'Công nghệ', 'Mua sắm', 'Giải trí', 'Hiếu hỉ']);
     const categories = ['Khám Bệnh', 'Sửa xe', 'Mua vàng', 'Sách', 'Mua Sắm', 'Đám Tiệc',
       'Con Cái', 'Chi hộ', 'Chuyển khoản đi', 'Chuyển khoản đến', 'Hoàn quỹ khẩn cấp'];
     const old = { childCategory: 'Con Cái', assignmentVersion: 2, categoryJars: [{ category: 'Sửa xe', jar: 'needs' }] };
     const settings = decodeJarSettings(old, categories);
     expect(Object.fromEntries(settings.categoryJars)).toEqual({
-      'Khám Bệnh': 'needs', 'Sửa xe': 'savings', 'Mua vàng': 'freedom',
-      'Sách': 'education', 'Mua Sắm': 'play', 'Đám Tiệc': 'giving',
+      'Khám Bệnh': 'health', 'Sửa xe': 'needs', 'Mua vàng': 'shopping',
+      'Sách': 'tech', 'Mua Sắm': 'shopping', 'Đám Tiệc': 'giving',
     });
     const manual = { ...settings, categoryJars: [['Sửa xe', 'needs']] };
     expect(decodeJarSettings(encodeJarSettings(manual), categories)).toEqual(manual);
   });
   it('moves legacy ceremonies out of living costs and preserves subsequent choices', () => {
     const old = { categoryJars: [['Đám Tiệc', 'needs'], ['Khám Bệnh', 'needs']] };
-    expect(decodeJarSettings(old).categoryJars).toEqual([['Đám Tiệc', 'giving'], ['Khám Bệnh', 'needs']]);
+    expect(decodeJarSettings(old).categoryJars).toEqual([['Đám Tiệc', 'giving'], ['Khám Bệnh', 'health']]);
     expect(decodeJarSettings(encodeJarSettings(old))).toEqual(old);
   });
 
@@ -114,7 +114,7 @@ describe('6 jars based on previous spending', () => {
   it('stores assignments as Firestore objects and restores the original plan settings', () => {
     const settings = suggestJarSettings(['Con cái', 'Mua sắm']);
     const stored = encodeJarSettings(settings);
-    expect(stored.categoryJars).toEqual([{ category: 'Mua sắm', jar: 'play' }]);
+    expect(stored.categoryJars).toEqual([{ category: 'Mua sắm', jar: 'shopping' }]);
     expect(decodeJarSettings(stored)).toEqual(settings);
     expect(decodeJarSettings(settings)).toEqual(settings);
     expect(decodeJarSettings(undefined)).toBeNull();
@@ -125,8 +125,8 @@ describe('6 jars based on previous spending', () => {
     ]);
     expect(settings.childCategory).toBe('Tiền cho con');
     expect(Object.fromEntries(settings.categoryJars)).toEqual({
-      'Ăn uống': 'needs', 'Mua sắm': 'play', 'Học phí': 'education',
-      'Ủng hộ': 'giving', 'Đầu tư': 'freedom', 'Quỹ dự phòng': 'savings',
+      'Ăn uống': 'needs', 'Mua sắm': 'shopping', 'Học phí': 'tech',
+      'Ủng hộ': 'giving',
     });
     const plan = buildSixJarPlan({
       ...input,
@@ -135,11 +135,11 @@ describe('6 jars based on previous spending', () => {
       previousTransactions: [expense('Mua sắm', 500_000), expense('Chi hộ', 10_000_000)],
     });
     expect(plan).toMatchObject({ available: 5_700_000, mappedPrevious: 500_000 });
-    expect(plan.jars.find(({ id }) => id === 'play').limit).toBe(570_000);
+    expect(plan.jars.find(({ id }) => id === 'shopping').limit).toBe(520_000);
   });
   it('uses all active wallets net of locks, after salary', () => {
     const plan = buildSixJarPlan({ ...input, walletTotal: 25_000_000, locked: 20_000_000, transactions: [salary] });
-    expect(plan.jars.map(j => j.share)).toEqual([2_750_000, 500_000, 500_000, 500_000, 500_000, 250_000]);
+    expect(plan.jars.map(j => j.share)).toEqual([2_250_000, 450_000, 675_000, 450_000, 675_000, 500_000]);
   });
 
   it('counts a bonus only once, through wallet balances', () => {
@@ -150,7 +150,7 @@ describe('6 jars based on previous spending', () => {
     expect(plan.ready).toBe(false);
     transactions.push({ ...salary, amount: 1000000 });
     const paid = buildSixJarPlan({ ...input, transactions, walletTotal: 1900000 });
-    expect(paid.jars[0]).toMatchObject({ share: 1000000, spent: 100000, limit: 1100000 });
+    expect(paid.jars[0]).toMatchObject({ share: 650000, spent: 100000, limit: 750000 });
   });
 
   it('counts the purchase once and keeps the linked repayment outside the jars', () => {
@@ -194,8 +194,8 @@ describe('6 jars based on previous spending', () => {
       repayments: [{ kind: 'borrow', payDate: '2026-11-01', amount: 970_000 }],
     });
     expect(plan).toMatchObject({ available: 5_550_000, previousUnassigned: 200_000 });
-    expect(plan.jars[0]).toMatchObject({ limit: 3_135_000, spent: 150_000, remaining: 2_985_000 });
-    expect(plan.jars[1].limit).toBe(570_000);
+    expect(plan.jars[0]).toMatchObject({ limit: 2_600_000, spent: 150_000, remaining: 2_450_000 });
+    expect(plan.jars[1].limit).toBe(520_000);
     expect(plan.jars.reduce((sum, jar) => sum + jar.share, 0)).toBe(plan.available);
   });
 
@@ -252,4 +252,44 @@ it('separates advances, recoveries and child expenses without changing the walle
     receipts: [transactions[4]], recoveries: [transactions[3]], opening: 0 });
   expect(plan.pool).toBe(5600000);
   expect(plan.pool - plan.spent).toBe(plan.available);
+});
+
+it('reserves at most 500k each month and never creates extra money', () => {
+  for (const walletTotal of [0, 7, 499999, 500000, 500001, 4747275, 9000000]) {
+    const plan = buildSixJarPlan({ ...input, transactions: [salary], walletTotal });
+    expect(plan.jars[5].allocation).toBe(Math.min(walletTotal, 500000));
+    expect(plan.jars.reduce((n,j) => n + j.allocation, 0)).toBe(walletTotal);
+    if (walletTotal === 4747275) expect(plan.jars.map(j => j.limit)).toEqual([2123638,424728,637091,424727,637091,500000]);
+  }
+});
+
+it('upgrades old categories once, retaining later manual assignments', () => {
+  const categories = withJarCategories(['Khám Bệnh', 'Mua sắm', 'Chi hộ', 'Con Cái', 'Hóa đơn']);
+  const config = decodeJarSettings({ assignmentVersion: 3, childCategory: 'Con Cái',
+    categoryJars: [{ category: 'Khám Bệnh', jar: 'needs' }, { category: 'Mua sắm', jar: 'play' }] }, categories);
+  const map = new Map(config.categoryJars);
+  expect(map.get('Khám Bệnh')).toBe('health');
+  expect(map.get('Mua sắm')).toBe('shopping');
+  expect(map.get('Ebook')).toBe('tech');
+  expect(map.get('Game')).toBe('play');
+  expect(map.get('Đóng góp')).toBe('giving');
+  expect(map.get('Hóa đơn')).toBe('needs');
+  expect(map.has('Chi hộ') || map.has('Con Cái')).toBe(false);
+  map.set('Ebook', 'play');
+  expect(new Map(decodeJarSettings(encodeJarSettings({ ...config, categoryJars: [...map] }), categories).categoryJars).get('Ebook')).toBe('play');
+});
+it('covers a periodic medical bill in the agreed order without withdrawing funds', () => {
+  const plan = buildSixJarPlan({ ...input, walletTotal: 500000, transactions: [salary, expense('Khám bệnh', 2000000)] });
+  expect(plan.transfers.map(t => t.from)).toEqual(['play', 'shopping', 'tech', 'giving', 'needs']);
+  expect(plan.jars[1].remaining).toBe(0);
+  expect(plan.jars.reduce((n,j) => n + j.remaining, 0)).toBe(500000);
+});
+
+it('matches cash and bank balances after excluding fully locked wallets', () => {
+  const transactions = [salary, childPayment, expense('Ăn uống', 917000),
+    expense('Khám bệnh', 95000), expense('Mua sắm', 46530)];
+  const cash = 100000, bank = 3700000, locked = 20000000;
+  const plan = buildSixJarPlan({ ...input, walletTotal: cash + bank + locked, locked, transactions });
+  expect(plan).toMatchObject({ remainingTotal: cash + bank, jarDifference: 0, pool: 4858530 });
+  expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(3800000);
 });

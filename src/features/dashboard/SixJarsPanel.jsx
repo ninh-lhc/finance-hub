@@ -1,13 +1,13 @@
 import { useId, useState } from 'react';
-import { Settings2, ChevronDown, House, PiggyBank, TrendingUp, GraduationCap, Sparkles, Gift, TriangleAlert } from 'lucide-react';
+import { Settings2, ChevronDown, House, HeartPulse, Monitor, ShoppingBag, Sparkles, Gift } from 'lucide-react';
 import utils from '../../utils/format.js';
-import { SIX_JARS, missingJarIdeas, suggestJarSettings } from '../../logic/sixJars.js';
+import { SIX_JARS, GIVING_AMOUNT, missingJarIdeas, suggestJarSettings } from '../../logic/sixJars.js';
 
 const field = 'min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm';
 
 const jarIcons = {
-  needs: House, savings: PiggyBank, freedom: TrendingUp,
-  education: GraduationCap, play: Sparkles, giving: Gift,
+  needs: House, health: HeartPulse, tech: Monitor,
+  shopping: ShoppingBag, play: Sparkles, giving: Gift,
 };
 
 function JarGauge({ usage, over }) {
@@ -137,7 +137,7 @@ function JarAdjustments({ plan }) {
   );
 }
 
-function BudgetOverview({ plan, children }) {
+function BudgetOverview({ plan }) {
   const { flow, ready } = plan;
   const money = utils.formatVND;
   const line = (label, value) => (
@@ -159,11 +159,11 @@ function BudgetOverview({ plan, children }) {
   return (
     <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
       <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
-        <span className="w-full sm:w-auto">Tổng chia 6 hũ
-          <strong className="mt-1 block text-xl text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong>
+        <span className="w-full sm:w-auto">{plan.walletParts ? 'Còn dùng được trong các ví' : 'Khả dụng cuối tháng'}
+          <strong className="mt-1 block text-xl text-[#1B2559]">{money(plan.available)}</strong>
         </span>
         <span>Đã chi trong 6 hũ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
-        <span>Khả dụng cuối kỳ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.available)}</strong></span>
+        <span>Ngân sách cả tháng (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong></span>
         <span className="ml-auto">Nguồn tiền & đối chiếu</span>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
@@ -184,36 +184,16 @@ function BudgetOverview({ plan, children }) {
           {!!flow.otherPaid && line('Khoản khác ngoài 6 hũ', -flow.otherPaid)}
         </div>
         <div className="space-y-2">
-          {ready && line('Tổng chia 6 hũ', plan.pool)}
+          {ready && line('Ngân sách 6 hũ cả tháng', plan.pool)}
           {line('Chi trong 6 hũ', -plan.spent)}
+          {ready && line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
+          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · khả dụng', value)}</div>)}
           {line('Tiền khả dụng', plan.available)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
-          <p>Mở từng khoản nhận để xem ngày, nội dung và ví. Mượn và trả quỹ chỉ thay đổi tiền khả dụng.</p>
+          {!!flow.deposited && <p>Tiền nạp hoặc trả quỹ đã được trừ khỏi số còn dùng được.</p>}
           <p>Số dư đầu tháng được tính ngược từ số dư ví và các giao dịch đã ghi.</p>
         </div>
-        {children}
-      </div>
-    </details>
-  );
-}
-
-function JarSuggestions({ suggestions }) {
-  if (!suggestions?.length) return null;
-  return (
-    <details className="rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
-      <summary className="cursor-pointer font-bold">Gợi ý tỷ lệ từ 3 tháng trước</summary>
-      <p className="my-3 text-xs">Gợi ý kết hợp 50% tỷ lệ gốc và 50% tỷ trọng chi trong 3 tháng. Chưa áp dụng vào hạn mức.</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {suggestions.map(({ id, label, weight, average, suggested }) => (
-          <div key={id} data-jar={id} className="six-jar-card rounded-xl p-3 text-xs">
-            <div className="flex justify-between"><strong>{label}</strong>{weight}% → {suggested.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%</div>
-            <div className="my-2 h-1.5 rounded-full bg-gray-200">
-              <div className="h-full rounded-full" style={{ width: suggested + '%', background: 'var(--jar-accent)' }} />
-            </div>
-            Trung bình {utils.formatVND(average)}/tháng
-          </div>
-        ))}
       </div>
     </details>
   );
@@ -224,18 +204,16 @@ function jarStatus(jar, usage) {
   if (jar.shortfall > 0) return ['covered', 'Đã bù đủ'];
   if (usage === null) return ['idle', jar.allocation > 0 ? 'Đã bù cho hũ khác' : 'Chưa có hạn mức'];
   if (jar.remaining === 0) return ['low', 'Hết hạn mức'];
-  if (usage >= 90) return ['low', 'Sắp hết hạn mức'];
-  if (usage >= 70) return ['watch', 'Gần hạn mức'];
+  if (usage >= 80) return ['watch', 'Sắp hết hạn mức'];
   if (usage > 0) return ['safe', 'Trong hạn mức'];
   return ['idle', 'Chưa chi'];
 }
 
-function JarCard({ ready, jar, assigned, budgets, children }) {
+function JarCard({ ready, jar, assigned, children }) {
   const Icon = jarIcons[jar.id];
   const over = jar.remaining < 0;
   const usage = jar.limit > 0 ? (jar.spent / jar.limit) * 100 : null;
   const [status, description] = jarStatus(jar, usage);
-  const caps = budgets.reduce((sum, budget) => sum + Number(budget.amount), 0);
 
   return (
     <article data-jar={jar.id} data-status={status} className="six-jar-card min-w-0 rounded-2xl px-4 pt-4 tabular-nums">
@@ -245,9 +223,10 @@ function JarCard({ ready, jar, assigned, budgets, children }) {
           <h3 className="flex items-center gap-2 text-sm font-bold text-[#1B2559]">
             <Icon size={17} className="shrink-0 text-[var(--jar-ink)]" aria-hidden="true" />
             {jar.label}
+            <span className="ml-auto text-xs font-medium text-slate-600">{jar.id === 'giving' ? '≤ 500k' : jar.weight + '%'}</span>
           </h3>
-          <p className="mt-2 text-xs text-slate-600">{ready ? 'Còn lại' : 'Chờ lương'} · {jar.weight}%</p>
-          <p className="break-words text-lg font-bold tracking-tight text-[#1B2559]">
+          <p className="mt-2 text-xs text-slate-600">{ready ? 'Còn lại' : 'Chờ lương'}</p>
+          <p className="break-words text-lg font-bold tracking-tight text-[color:var(--status-ink)]">
             {ready ? utils.formatVND(jar.remaining) : '—'}
           </p>
           <p className="mt-2 text-xs font-semibold text-[color:var(--status-ink)]">Đã chi {utils.formatVND(jar.spent)}</p>
@@ -257,23 +236,11 @@ function JarCard({ ready, jar, assigned, budgets, children }) {
       <details className="mt-2 border-t border-slate-200 text-xs text-slate-600">
         <summary className="six-jar-toggle flex min-h-11 items-center gap-2 font-semibold">
           {assigned.length ? `${assigned.length} danh mục` : 'Chưa gán danh mục'}
-          {ready && caps > jar.limit && (
-            <span className="ml-auto flex items-center gap-1 text-red-700 expense-ink">
-              <TriangleAlert size={14} aria-hidden="true" /> Trần cao
-            </span>
-          )}
-          <ChevronDown className={ready && caps > jar.limit ? 'shrink-0' : 'ml-auto'} size={15} aria-hidden="true" />
+          <ChevronDown className="ml-auto" size={15} aria-hidden="true" />
         </summary>
         <div className="space-y-2 pb-4 leading-relaxed">
-          <p>Hạn mức tham khảo {utils.formatVND(Math.max(0, jar.limit))}</p>
-          <p>Phân bổ ban đầu {utils.formatVND(jar.allocation)}</p>
-          {ready && caps > jar.limit && (
-            <p className="text-red-700 expense-ink">
-              Tổng trần danh mục {utils.formatVND(caps)} cao hơn hạn mức hũ {utils.formatVND(caps - jar.limit)}.
-            </p>
-          )}
+          <p>Phân bổ ban đầu · {utils.formatVND(jar.allocation)}</p>
           {!assigned.length && <p>Chọn “Gán danh mục” để thêm danh mục vào hũ này.</p>}
-          <p>Tháng trước {utils.formatVND(jar.lastSpent)}</p>
           {children}
         </div>
       </details>
@@ -281,24 +248,27 @@ function JarCard({ ready, jar, assigned, budgets, children }) {
   );
 }
 
-function CategoryBudgets({ budgets, transactions, onOpenTransaction }) {
-  return budgets.map(({ id, category, amount, currentSpent }) => (
-    <details key={id} className="mt-2 text-xs text-slate-700">
+function CategorySpending({ assigned, transactions, onOpenTransaction }) {
+  return assigned.map(category => {
+    const rows = transactions.filter(row => row.type === 'EXPENSE' && row.category === category);
+    const currentSpent = rows.reduce((sum, row) => sum + Number(row.amount), 0);
+    return (
+    <details key={category} className="mt-2 text-xs text-slate-700">
       <summary className="cursor-pointer">
-        {category} · {utils.formatVND(currentSpent)}{amount > 0 && ` / ${utils.formatVND(amount)}`}
-        {amount > 0 && currentSpent > amount && <strong className="ml-1 text-red-700 expense-ink">Vượt {utils.formatVND(currentSpent - amount)}</strong>}
+        {category} · {utils.formatVND(currentSpent)}
       </summary>
       {currentSpent === 0 && <p className="pl-3">Chưa có khoản chi.</p>}
-      {transactions.filter((row) => row.type === 'EXPENSE' && row.category === category).map((row) => (
+      {rows.map((row) => (
         <button key={row.id} type="button" className="block py-1 pl-3 text-left text-[#4318FF]" onClick={() => onOpenTransaction(row)}>
           {utils.formatDisplayDate(row.date)} · {row.note || row.category} · {utils.formatVND(row.amount)}
         </button>
       ))}
     </details>
-  ));
+    );
+  });
 }
 
-export default function SixJarsPanel({ settings, categories, plan, onSave, budgetProgress, transactions, onOpenTransaction, onOpenBudgets }) {
+export default function SixJarsPanel({ settings, categories, plan, onSave, transactions, onOpenTransaction }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [suggestionVersion, setSuggestionVersion] = useState(0);
@@ -306,8 +276,6 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
   const config = settings || suggested;
   const savedAssignments = new Map(config.categoryJars);
   const assignments = suggestionVersion ? new Map(suggested.categoryJars) : savedAssignments;
-  const childBudget = budgetProgress.find(({ category, amount }) => category === config.childCategory && Number(amount) > 0);
-  const renderBudgets = (budgets) => <CategoryBudgets budgets={budgets} transactions={transactions} onOpenTransaction={onOpenTransaction} />;
 
   const persist = async (nextSettings, additions = []) => {
     setSaving(true);
@@ -325,8 +293,7 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const childCategory = String(form.get('childCategory')).trim();
-    const childTarget = Number(form.get('childTarget') ?? config.childTarget);
-    if (!childCategory || !Number.isSafeInteger(childTarget) || childTarget < 1) return;
+    if (!childCategory) return;
     const categoryJars = categories.flatMap((category, index) => {
       const jar = form.get(`category-${index}`);
       return jar && category !== childCategory ? [[category, jar]] : [];
@@ -334,19 +301,19 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
     const selected = new Set(form.getAll('new-category'));
     const additions = missingJarIdeas([...categories, childCategory]).flatMap(({ id, ideas }) =>
       ideas.filter((name) => selected.has(name)).map((name) => [name, id]));
-    return persist({ childCategory, childTarget, categoryJars: [...categoryJars, ...additions] },
+    return persist({ childCategory, categoryJars: [...categoryJars, ...additions] },
       additions.map(([name]) => name));
   };
 
   return (
     <section className="space-y-4 rounded-[24px] border border-slate-100 bg-white p-4 shadow-sm sm:p-6" aria-labelledby="six-jars-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="six-jars-title" className="text-lg font-bold text-[#1B2559]">Ngân sách &amp; 6 hũ</h2>
-        <button type="button" onClick={onOpenBudgets} className="ml-auto min-h-10 px-3 text-sm font-semibold text-[#4318FF]">
-          Sửa hạn mức
-        </button>
+        <h2 id="six-jars-title" className="text-lg font-bold text-[#1B2559]">6 hũ chi tiêu</h2>
         <button type="button" disabled={saving} onClick={() => {
-          if (!settings) return persist(config);
+          if (!settings) {
+            const additions = missingJarIdeas(categories).flatMap(group => group.ideas);
+            return persist(suggestJarSettings([...categories, ...additions]), additions);
+          }
           setSuggestionVersion(0);
           setEditing((open) => !open);
         }} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-50 px-3 text-sm font-semibold text-[#4318FF] disabled:opacity-60">
@@ -363,11 +330,6 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
             <datalist id="six-jars-expense-categories">
               {categories.map((category) => <option key={category} value={category} />)}
             </datalist>
-            {childBudget ? (
-              <p className="self-center text-sm text-slate-600">Mức chi cho con theo ngân sách {utils.formatVND(childBudget.amount)}</p>
-            ) : <label className="grid gap-1 text-sm">Mức chi cho con mỗi tháng (đ)
-              <input className={field} name="childTarget" type="number" min="1" step="1" required defaultValue={config.childTarget} />
-            </label>}
           </div>
           <button type="button" disabled={saving} onClick={() => setSuggestionVersion((version) => version + 1)} className="min-h-10 rounded-xl bg-indigo-50 px-3 text-sm font-semibold text-[#4318FF]">
             Tự gán danh mục
@@ -410,10 +372,10 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
       {!editing && settings && !plan && <p role="status" className="text-sm text-slate-600">Đang tải lịch sử chi tiêu…</p>}
       {!editing && settings && plan && (
         <>
-          <BudgetOverview plan={plan}>
-            {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
-          </BudgetOverview>
-          <p className="text-xs text-slate-600">{plan.ready ? 'Tính cả chi trước lương · Mức đầy thể hiện tỷ lệ đã chi sau điều chỉnh' : 'Chưa chia hũ. Các khoản chi từ đầu tháng sẽ được tính khi nhận lương.'}</p>
+          <BudgetOverview plan={plan} />
+          {!!plan.jarDifference && <p role="alert" className="text-sm expense-ink">Tổng còn lại trong 6 hũ lệch tiền khả dụng {utils.formatVND(Math.abs(plan.jarDifference))}.</p>}
+          <p className="text-xs text-slate-600">{plan.ready ? 'Dành tối đa 500.000 đ cho Hiếu hỉ mỗi tháng. Phần còn lại chia theo tỷ lệ. Mức đầy là tỷ lệ đã chi.' : 'Chưa chia hũ. Các khoản chi từ đầu tháng sẽ được tính khi nhận lương.'}</p>
+          {plan.ready && plan.pool < GIVING_AMOUNT && <p role="status" className="text-sm expense-ink">Tháng này chỉ đủ dành {utils.formatVND(plan.pool)} cho Hiếu hỉ.</p>}
           {!!plan.difference && <p role="alert" className="text-sm expense-ink">Số dư ví lệch lịch sử giao dịch {utils.formatVND(plan.difference)}. Kiểm tra số dư ban đầu hoặc giao dịch còn thiếu.</p>}
           {plan.available < 0 && <p role="alert">Thiếu {utils.formatVND(-plan.available)} so với tiền đã khóa.</p>}
           {plan.ready && <JarAdjustments plan={plan} />}
@@ -421,20 +383,13 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
             {plan.jars.map((jar) => {
               const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
               const assigned = [...savedAssignments.keys()].filter(inJar);
-              const budgets = assigned.map((category) => budgetProgress.find((item) => item.category === category) || {
-                id: category, category, amount: 0,
-                currentSpent: transactions.filter((row) => row.type === 'EXPENSE' && row.category === category)
-                  .reduce((sum, row) => sum + Number(row.amount), 0),
-              });
               return (
-                <JarCard ready={plan.ready} key={jar.id} jar={jar} assigned={assigned} budgets={budgets}>
-                  {renderBudgets(budgets)}
+                <JarCard ready={plan.ready} key={jar.id} jar={jar} assigned={assigned}>
+                  <CategorySpending assigned={assigned} transactions={transactions} onOpenTransaction={onOpenTransaction} />
                 </JarCard>
               );
             })}
           </div>
-          <JarSuggestions suggestions={plan.suggestions} />
-          {renderBudgets(budgetProgress.filter(({ category }) => category !== config.childCategory && !savedAssignments.has(category)))}
           {(plan.unassigned > 0 || plan.previousUnassigned > 0) && (
             <p className="text-sm text-slate-600">
               Chi chưa gán hũ · Tháng này {utils.formatVND(plan.unassigned)} · Tháng trước {utils.formatVND(plan.previousUnassigned)}

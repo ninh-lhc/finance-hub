@@ -1,5 +1,5 @@
 import {
-  Link2, Target, Wallet, List, PiggyBank, Loader2, Sparkles, Trash2, Cloud, Laptop, Smartphone,
+  Link2, Wallet, List, PiggyBank, Loader2, Sparkles, Trash2, Cloud, Laptop, Smartphone,
   Save, Plus, Edit2, RotateCcw, Landmark, Sun, Moon
 } from 'lucide-react';
 import GoogleUpgradeButton from '../../components/GoogleUpgradeButton.jsx';
@@ -25,13 +25,11 @@ export default function SettingsView(props) {
     setSettingsForm,
     editingId,
     setEditingId,
-    budgets,
     wallets,
     walletBalances,
     categories,
     goals,
     logic,
-    handleSaveBudget,
     handleSaveWallet,
     handleDeleteWallet,
     handleSaveCategory,
@@ -52,7 +50,7 @@ export default function SettingsView(props) {
   return (
     <div className="flex flex-col lg:flex-row gap-6 animate-in fade-in">
       <div className="w-full lg:w-56 flex flex-row lg:flex-col gap-2 overflow-x-auto no-scrollbar pb-2 lg:pb-0">
-        {[{id: 'sync', icon: Link2, label: 'ĐỒNG BỘ'}, {id: 'appearance', icon: Sun, label: 'GIAO DIỆN'}, {id: 'budget', icon: Target, label: 'NGÂN SÁCH'}, {id: 'wallet', icon: Wallet, label: 'VÍ TIỀN'}, {id: 'category', icon: List, label: 'DANH MỤC'}, {id: 'goal', icon: PiggyBank, label: 'MỤC TIÊU'}].map(item => (
+        {[{id: 'sync', icon: Link2, label: 'ĐỒNG BỘ'}, {id: 'appearance', icon: Sun, label: 'GIAO DIỆN'}, {id: 'wallet', icon: Wallet, label: 'VÍ TIỀN'}, {id: 'category', icon: List, label: 'DANH MỤC'}, {id: 'goal', icon: PiggyBank, label: 'MỤC TIÊU'}].map(item => (
           <button key={item.id} onClick={() => { setActiveSettingTab(item.id); cancelEdit(); }} className={`flex items-center justify-center lg:justify-start gap-3 px-5 py-4 rounded-2xl text-[10px] font-black tracking-widest transition-all whitespace-nowrap flex-shrink-0 ${activeSettingTab === item.id ? 'bg-[#4318FF] text-white shadow-xl scale-105' : 'bg-white text-[#A3AED0] hover:text-[#4318FF] border border-gray-50'}`}>
             <item.icon size={16}/>{item.label}
           </button>
@@ -135,30 +133,6 @@ export default function SettingsView(props) {
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {activeSettingTab === 'budget' && (
-          <div className="space-y-8 animate-in fade-in">
-            <h3 className="text-lg font-bold text-[#1B2559]">Hạn mức danh mục</h3>
-            <div className="flex flex-col md:flex-row gap-4 p-5 bg-[#F8F9FA] rounded-[24px] border border-gray-100">
-              <select aria-label="Danh mục chi" className="bg-transparent font-semibold text-[#1B2559] outline-none flex-1 text-sm py-2" value={settingsForm.budgetCategory} onChange={(e) => setSettingsForm({...settingsForm, budgetCategory: e.target.value})}>
-                <option value="">Chọn danh mục...</option>
-                {(categories?.EXPENSE || []).map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <input type="text" inputMode="numeric" placeholder="Số tiền tối đa..." className="bg-transparent font-black text-[#1B2559] outline-none w-full md:w-48 text-xs border-l-2 border-gray-100 pl-4 py-2" value={utils.formatInputNumber(settingsForm.budgetAmount)} onChange={(e) => setSettingsForm({...settingsForm, budgetAmount: utils.parseInputNumber(e.target.value)})} />
-              <button onClick={handleSaveBudget} className="min-h-10 rounded-xl bg-[#4318FF] px-4 text-sm font-semibold text-white">
-                {editingId ? 'Lưu hạn mức' : 'Thêm hạn mức'}
-              </button>
-            </div>
-            <div className="divide-y divide-gray-50">
-              {budgets.map(b => (
-                <div key={b.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="space-y-1"><p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{b.category}</p><p className="font-black text-[#1B2559] text-base">{utils.formatVND(b.amount)}</p></div>
-                  <div className="flex gap-2"><button onClick={() => { setEditingId(b.id); setSettingsForm({...settingsForm, budgetCategory: b.category, budgetAmount: b.amount}); }} className="text-gray-400 hover:text-[#4318FF]"><Edit2 size={16}/></button><button type="button" aria-label={`Xóa hạn mức ${b.category}`} onClick={() => dbActions.deleteItem('budgets', b.id)} className="text-gray-400 hover:text-[#EE5D50]"><Trash2 size={16}/></button></div>
-                </div>
-              ))}
-            </div>
           </div>
         )}
 
