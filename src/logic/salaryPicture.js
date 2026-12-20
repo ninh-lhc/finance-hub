@@ -20,7 +20,7 @@ function emergencyIds(goals) {
 }
 
 export function isFundBorrow(transaction, goals) {
-  if (!isCountedExpense(transaction) || transaction.category === PASS_THROUGH_EXPENSE) return false;
+  if (!isSalaryExpense(transaction)) return false;
   return emergencyIds(goals).has(transaction?.goalId) && Number(transaction?.goalDelta || 0) < 0;
 }
 
@@ -93,8 +93,25 @@ export function unpaidTransferDebt({ pastTransactions = [], laterTransactions = 
   return Math.max(0, borrowed - repaid);
 }
 
+export const REFUND = 'Hoàn tiền mua hàng';
+export const COLLECTION = 'Thu hộ';
+export const REMITTANCE = 'Trả tiền thu hộ';
+
+export function heldAt(rows, through = '9999-12-31') {
+  return rows.reduce((sum, row) => {
+    if (row.date > through) return sum;
+    if (row.type === 'INCOME' && row.category === COLLECTION) return sum + Number(row.amount);
+    if (row.type === 'EXPENSE' && row.category === REMITTANCE) return sum - Number(row.amount);
+    return sum;
+  }, 0);
+}
+
+export function isSalaryIncome(row) {
+  return isCountedIncome(row) && ![PASS_THROUGH_INCOME, COLLECTION, REFUND].includes(row.category);
+}
+
 export function isSalaryExpense(transaction) {
-  return isCountedExpense(transaction) && transaction.category !== PASS_THROUGH_EXPENSE;
+  return isCountedExpense(transaction) && ![PASS_THROUGH_EXPENSE, REMITTANCE].includes(transaction.category);
 }
 
 export function repaymentTotal(repayments, { year, month, from, to } = {}) {
@@ -125,10 +142,10 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
     if (!amount) return;
     if (isCountedIncome(transaction)) {
       if (transaction.category === PASS_THROUGH_INCOME) reimbursement += amount;
-      else otherIncome += amount;
+      else if (isSalaryIncome(transaction)) otherIncome += amount;
       return;
     }
-    if (!isCountedExpense(transaction)) return;
+    if (!isCountedExpense(transaction) || transaction.category === REMITTANCE) return;
     const fromFund = funds.has(transaction.goalId) && Number(transaction.goalDelta || 0) < 0;
     if (transaction.category === PASS_THROUGH_EXPENSE) {
       helped += amount;
@@ -148,20 +165,20 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
   const coverage = coverFundTransfers(transactions, goals);
   fundBorrow += coverage.borrowed;
 
-  let matched = Math.min(helped, reimbursement);
-  let commission = Math.max(0, reimbursement - helped);
-  let unreimbursed = Math.max(0, helped - reimbursement);
-  let unmatchedReimbursement = 0;
-  if (context) {
-    ({ matched, commission, unreimbursed, unmatchedReimbursement } = context.reconcile(transactions, through));
-  }
-  const income = otherIncome + commission;
+  const ledger = context || buildFinanceContext(transactions, goals);
+  const { matched, unreimbursed, unmatchedReimbursement, commission: embedded } = ledger.reconcile(transactions, through);
+  const commission = embedded + transactions.reduce((sum, row) => row.type === 'INCOME' && row.category === 'Hoa hồng' ? sum + Number(row.amount) : sum, 0);
+  const income = otherIncome + embedded;
   const expense = personalExpense;
   const repayment = Math.max(0, Number(repaid || 0) + coverage.transferRepaid);
   return {
     income,
     expense,
     surplus: income - expense,
+    held: ledger.heldAt(through),
+    collected: transactions.reduce((sum, row) => row.type === 'INCOME' && row.category === COLLECTION ? sum + Number(row.amount) : sum, 0),
+    returned: transactions.reduce((sum, row) => row.type === 'EXPENSE' && row.category === REMITTANCE ? sum + Number(row.amount) : sum, 0),
+    outstandingAdvances: ledger.outstandingAt(through),
     commission,
     unreimbursed,
     matched,
@@ -174,6 +191,22 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
     helpedFromFundByGoal,
     repaid: repayment,
   };
+}
+
+export function splitReceipt(amount, remaining) {
+  const received = Math.max(0, Number(amount) || 0);
+  return {
+    principal: Math.min(received, remaining),
+    commission: Math.max(0, received - remaining),
+    outstanding: Math.max(0, remaining - received),
+  };
+}
+
+export function personalIncomeEntry(row, context) {
+  if (isSalaryIncome(row)) return row;
+  if (row.type !== 'INCOME' || row.category !== PASS_THROUGH_INCOME) return null;
+  const amount = context?.receipt(row)?.commission;
+  return amount ? { ...row, category: 'Hoa hồng', amount, sourceReceipt: row } : null;
 }
 
 export function buildFinanceContext(transactions, goals, reimbursementLinks = []) {
@@ -197,10 +230,11 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
     const candidates = open.filter((item) => item.remaining > 0);
     // Capture the open advances before this receipt or later same-day receipts pay them.
     choices.set(receiptKey, candidates.map((item) => item.transaction));
+    const exact = candidates.filter(item => item.remaining === amount);
     const toSettle = linkedExpense
-      ? open.filter((item) => transactionKey(item.transaction) === linkedExpense)
-      : candidates;
-    if (!open.length || (linkedExpense && !toSettle.length)) continue;
+      ? candidates.filter(item => transactionKey(item.transaction) === linkedExpense)
+      : exact.length === 1 ? exact : [];
+    if (!toSettle.length) continue;
     let remainder = amount;
     const allocations = [];
     for (const item of toSettle) {
@@ -213,11 +247,22 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
       }
       if (!remainder) break;
     }
-    receipts.set(receiptKey, { matched: amount - remainder, commission: remainder, allocations });
+    // A later edit must not create a larger commission than the one shown at entry.
+    const commission = linkedExpense && transaction.commissionFor === linkedExpense
+      && transaction.confirmedCommission === remainder ? remainder : 0;
+    receipts.set(receiptKey, { matched: amount - remainder, commission, unmatched: remainder - commission, allocations });
   }
   const expenses = new Map(open.map((item) => [transactionKey(item.transaction), item]));
 
   return {
+    heldAt: through => heldAt(ordered, through),
+    outstandingAt: (through = '9999-12-31') => open.reduce((sum, item) =>
+      item.transaction.date > through ? sum : sum + Number(item.transaction.amount)
+        - item.payments.reduce((paid, p) => p.date > through ? paid : paid + p.amount, 0), 0),
+    advances: (through = '9999-12-31') => open.filter(item => item.transaction.date <= through).map(item => {
+      const received = item.payments.reduce((sum, p) => p.date <= through ? sum + p.amount : sum, 0);
+      return { transaction: item.transaction, received, remaining: Number(item.transaction.amount) - received };
+    }),
     receipt: (transaction) => receipts.get(transactionKey(transaction)),
     candidates: (receipt) => choices.get(transactionKey(receipt)) || [],
     linkedExpenseKey: (receipt) => links.get(transactionKey(receipt)),
@@ -239,6 +284,7 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
         if (receipt) {
           matched += receipt.matched;
           commission += receipt.commission;
+          unmatchedReimbursement += receipt.unmatched;
         } else {
           unmatchedReimbursement += Number(transaction.amount || 0);
         }
@@ -379,9 +425,10 @@ export function listFlowItems(transactions = [], goals = [], context) {
     if (!amount) return;
     if (isCountedIncome(transaction) && transaction.category === PASS_THROUGH_INCOME) {
       const receipt = context?.receipt(transaction);
-      const unmatched = Boolean(context && !receipt);
+      const unmatched = Boolean(context && (!receipt || receipt.unmatched));
       reimbursements.push(flowEntry(transaction, amount, {
         unmatched,
+        pending: receipt?.unmatched ?? amount,
         commission: receipt?.commission || 0,
         allocations: receipt?.allocations || [],
         candidates: context?.candidates(transaction) || [],
@@ -408,11 +455,16 @@ export function listFlowItems(transactions = [], goals = [], context) {
 export function salaryPictureLines(picture) {
   if (!picture) return [];
   const lines = [];
+  if (picture.helped > 0) lines.push('Đã chi hộ ' + utils.formatVND(picture.helped));
   if (picture.matched > 0) {
     lines.push(`Chi hộ ${utils.formatVND(picture.matched)} đã thu lại`);
   }
   if (picture.commission > 0) lines.push(`Hoa hồng ${utils.formatVND(picture.commission)}`);
-  if (picture.unreimbursed > 0) lines.push(`Chi hộ chưa nhận lại ${utils.formatVND(picture.unreimbursed)}`);
+  const outstanding = picture.outstandingAdvances ?? picture.unreimbursed;
+  if (outstanding > 0) lines.push(`Chi hộ chưa ghép đến cuối kỳ ${utils.formatVND(outstanding)}`);
+  if (picture.unmatchedReimbursement > 0) lines.push(`Chờ đối chiếu trong Báo cáo ${utils.formatVND(picture.unmatchedReimbursement)}`);
+  if (picture.held > 0) lines.push(`Tiền thu hộ cần trả ${utils.formatVND(picture.held)}`);
+  if (picture.held < 0) lines.push('Trả tiền thu hộ vượt số đã nhận');
   if (picture.fundBorrow > 0) lines.push(`Mượn quỹ khẩn cấp ${utils.formatVND(picture.fundBorrow)}`);
   if (picture.outstandingBorrow > 0) lines.push(`Còn nợ quỹ khẩn cấp ${utils.formatVND(picture.outstandingBorrow)}`);
   if (picture.repaid > 0 && picture.outstandingBorrow === 0) lines.push("Đã trả đủ quỹ khẩn cấp");

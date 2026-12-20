@@ -1,11 +1,9 @@
 import {
   buildAmountDelta,
   expenseByCategory,
-  isCountedExpense,
-  isCountedIncome,
   previousPeriod,
 } from './monthComparison.js';
-import { buildSalaryPicture, repaymentTotal } from './salaryPicture.js';
+import { personalIncomeEntry, isSalaryExpense, isSalaryIncome, buildSalaryPicture, repaymentTotal } from './salaryPicture.js';
 
 const INCOME_DROP_PERCENT = 15;
 const EXPENSE_JUMP_PERCENT = 25;
@@ -15,9 +13,9 @@ const DOMINANT_CATEGORY_SHARE = 0.6;
 const DOMINANT_MONTH_SHARE = 0.35;
 const MAX_ISSUES = 6;
 
-export function incomeByCategory(transactions) {
+export function incomeByCategory(transactions, context) {
   const totals = {};
-  (transactions || []).filter(isCountedIncome).forEach((transaction) => {
+  (transactions || []).map(row => personalIncomeEntry(row, context)).filter(Boolean).forEach((transaction) => {
     const name = transaction.category || 'Khác';
     totals[name] = (totals[name] || 0) + Number(transaction.amount || 0);
   });
@@ -25,7 +23,7 @@ export function incomeByCategory(transactions) {
 }
 
 export function transactionsForCategory(transactions, type, category) {
-  const counted = type === 'INCOME' ? isCountedIncome : isCountedExpense;
+  const counted = type === 'INCOME' ? isSalaryIncome : isSalaryExpense;
   return (transactions || [])
     .filter((transaction) => counted(transaction) && (transaction.category || 'Khác') === category)
     .sort((left, right) => String(right.date || '').localeCompare(String(left.date || ''))
@@ -160,7 +158,7 @@ function buildIssues({ current, previous, samePeriod, expenseCategories, current
     }
   });
 
-  const expenses = (currentTransactions || []).filter(isCountedExpense);
+  const expenses = (currentTransactions || []).filter(isSalaryExpense);
   const byCategory = new Map();
   expenses.forEach((transaction) => {
     const name = transaction.category || 'Khác';
@@ -243,14 +241,14 @@ export function buildMonthReport({
   const samePeriod = asPicture(comparableSamePeriod, selectedYear - 1, selectedMonth);
 
   const expenseCategories = mergeCategories(
-    expenseByCategory(currentTransactions),
-    expenseByCategory(previousTransactions),
-    expenseByCategory(comparableSamePeriod),
+    expenseByCategory((currentTransactions || []).filter(isSalaryExpense)),
+    expenseByCategory((previousTransactions || []).filter(isSalaryExpense)),
+    expenseByCategory((comparableSamePeriod || []).filter(isSalaryExpense)),
   );
   const incomeCategories = mergeCategories(
-    incomeByCategory(currentTransactions),
-    incomeByCategory(previousTransactions),
-    incomeByCategory(comparableSamePeriod),
+    incomeByCategory(currentTransactions, context),
+    incomeByCategory(previousTransactions, context),
+    incomeByCategory(comparableSamePeriod, context),
   );
 
   const issues = ready

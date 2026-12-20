@@ -1,7 +1,7 @@
 import utils from '../utils/format.js';
 import { CHART_COLORS } from '../constants/theme.js';
-import { filterByYearMonth, isCountedExpense, isCountedIncome, previousPeriod } from './monthComparison.js';
-import { buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
+import { filterByYearMonth, previousPeriod } from './monthComparison.js';
+import { personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
 
 function weekExpenseIdentity(transaction) {
@@ -38,7 +38,7 @@ function buildWeekInsight({ weeklyExpenses, isCurrentMonthView, sources }) {
     previousTotal = 0;
     sources.forEach((list) => {
       (list || []).forEach((transaction) => {
-        if (!isCountedExpense(transaction)) return;
+        if (!isSalaryExpense(transaction)) return;
         const identity = weekExpenseIdentity(transaction);
         if (seen.has(identity)) return;
         seen.add(identity);
@@ -175,7 +175,7 @@ export const deriveFinanceLogic = ({
       const countedExpenseIds = new Set();
       const countedIncomeIds = new Set();
       const addWeekExpense = (transaction) => {
-          if (!isCountedExpense(transaction)) return;
+          if (!isSalaryExpense(transaction)) return;
           const identity = weekExpenseIdentity(transaction);
           if (countedExpenseIds.has(identity)) return;
           countedExpenseIds.add(identity);
@@ -185,13 +185,14 @@ export const deriveFinanceLogic = ({
           dayObj.items.push(transaction);
       };
       const addWeekIncome = (transaction) => {
-          if (!isCountedIncome(transaction)) return;
+          const personal = personalIncomeEntry(transaction, context);
+          if (!personal) return;
           const identity = weekExpenseIdentity(transaction);
           if (countedIncomeIds.has(identity)) return;
           countedIncomeIds.add(identity);
           const dayObj = weeklyExpenses.find(d => d.dateStr === transaction.date);
           if (!dayObj) return;
-          dayObj.incomes.push(transaction);
+          dayObj.incomes.push(personal);
       };
       monthData.forEach(addWeekExpense);
       monthData.forEach(addWeekIncome);
@@ -212,11 +213,12 @@ export const deriveFinanceLogic = ({
           if (!t.date) return;
           const day = parseInt(t.date.split('-')[2], 10);
           const bucket = day <= 7 ? weeklyExpenses[0] : day <= 14 ? weeklyExpenses[1] : day <= 21 ? weeklyExpenses[2] : weeklyExpenses[3];
-          if (isCountedExpense(t)) {
+          if (isSalaryExpense(t)) {
             bucket.total += Number(t.amount || 0);
             bucket.items.push(t);
-          } else if (isCountedIncome(t)) {
-            bucket.incomes.push(t);
+          } else {
+            const personal = personalIncomeEntry(t, context);
+            if (personal) bucket.incomes.push(personal);
           }
       });
   }
@@ -289,12 +291,13 @@ export const deriveFinanceLogic = ({
     if (!goal?.wallet || !activeWallets.has(goal.wallet)) return sum;
     return sum + Number(goal.amount || 0);
   }, 0);
-  const spendableBal = globalBal - totalGoalsAmount;
+  const held = Math.max(0, context?.heldAt() ?? salaryPicture.held);
+  const spendableBal = globalBal - totalGoalsAmount - held;
 
   return {
     monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
-    totalGoalsAmount, spendableBal, isCurrentMonthView,
+    totalGoalsAmount, held, spendableBal, isCurrentMonthView,
     salaryPicture,
     annualData: { scopeIncome, scopeExpense, scopeSurplus, scopeInitialBalance, scopeExpenseChart, avgMonthlyExpense, scopeTransactions: annualScopeData, picture: scopePicture }
   };

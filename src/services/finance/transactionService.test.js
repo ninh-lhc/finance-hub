@@ -9,6 +9,7 @@ const { transaction, runTransaction } = vi.hoisted(() => {
 vi.mock('../firebase/config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
   runTransaction,
+  doc: collection => ({collection,id:"newReceipt"}),
   increment: (amount) => ({ increment: amount }),
 }));
 
@@ -45,4 +46,16 @@ it('keeps a pre-reset fund link for reporting when correcting the recorded amoun
     { collection: 'transactions_2026_11', id: 'receipt' },
     expect.objectContaining({ amount: 90, goalId: 'goal', goalDelta: -90, goalBalanceRevision: '' }),
   );
+});
+
+it('writes one receipt, its matching link and one wallet increment atomically', async () => {
+  transaction.set.mockClear();
+  await saveTransactionToFirestore({
+    getCollectionRef: name => name, getDocRef: (collection,id) => ({collection,id}),
+    payload: {type:'INCOME',category:'Thu nợ/Hoàn ứng',amount:920000,date:'2027-01-02',wallet:'Cash',commissionFor:'bill',confirmedCommission:20000},
+    receiptExpenseId:'bill'
+  });
+  expect(transaction.set).toHaveBeenCalledTimes(3);
+  expect(transaction.set).toHaveBeenCalledWith({collection:'reimbursementLinks',id:'newReceipt'},{receiptKey:'newReceipt',expenseKey:'bill'});
+  expect(transaction.set).toHaveBeenCalledWith({collection:'settings',id:'general'},{walletBalances:{Cash:{increment:920000}}},{merge:true});
 });

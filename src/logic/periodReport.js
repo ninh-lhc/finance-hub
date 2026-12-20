@@ -3,7 +3,7 @@ import {
   isCountedExpense,
   isCountedIncome,
 } from './monthComparison.js';
-import { buildFinanceContext, buildSalaryPicture, isSalaryExpense, listFlowItems, outstandingFundLoans, repaymentTotal } from './salaryPicture.js';
+import { personalIncomeEntry, buildFinanceContext, buildSalaryPicture, isSalaryExpense, listFlowItems, outstandingFundLoans, repaymentTotal } from './salaryPicture.js';
 
 const TREND_LIMIT = 6;
 const TOP_EXPENSE_LIMIT = 10;
@@ -142,13 +142,12 @@ export function buildPeriodReport({
   const dayCount = inclusiveDayCount(range.from, range.to);
   const flow = listFlowItems(period, goals, context);
   const personalExpenses = period.filter((transaction) => isSalaryExpense(transaction, goals));
-  const personalIncome = period.filter((transaction) => isCountedIncome(transaction) && transaction.category !== 'Thu nợ/Hoàn ứng');
+  const personalIncome = period.map(row => personalIncomeEntry(row, context)).filter(Boolean);
   const expenseCategories = shareRows(
     expenseByCategory(personalExpenses),
     summary.expense,
   );
   const incomeTotals = totalsBy(personalIncome, () => true, (transaction) => transaction.category || 'Khác');
-  if (summary.commission > 0) incomeTotals['Hoa hồng'] = (incomeTotals['Hoa hồng'] || 0) + summary.commission;
   const incomeCategories = shareRows(incomeTotals, summary.income);
   const walletExpenses = shareRows(
     totalsBy(personalExpenses, () => true, transactionWallet),
@@ -176,13 +175,7 @@ export function buildPeriodReport({
     income: groupDrillRows(incomeRows, (row) => row.category),
     wallet: groupDrillRows(expenseRows, (row) => row.wallet),
   };
-  if (summary.commission > 0) {
-    const commissions = flow.reimbursements.flatMap(({ transaction }) => {
-      const amount = context.receipt(transaction)?.commission || 0;
-      return amount > 0 ? [drillRow(transaction, amount)] : [];
-    });
-    drilldown.income['Hoa hồng'] = [...(drilldown.income['Hoa hồng'] || []), ...commissions];
-  }
+
 
   const topExpenses = expenseRows
     .sort((left, right) => right.amount - left.amount || right.date.localeCompare(left.date))

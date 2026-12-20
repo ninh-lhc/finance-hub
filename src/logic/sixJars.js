@@ -1,7 +1,7 @@
 import { isSalary } from './salaryPeriods.js';
 import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
-import { buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
+import { heldAt, REFUND, COLLECTION, REMITTANCE, buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 
 export const GIVING_AMOUNT = 500_000;
 export const SIX_JARS = [
@@ -70,7 +70,7 @@ const ideaJars = new Map(DEFAULT_JAR_SETTINGS.categoryJars.map(([name, id]) => [
 export function matchJar(category, childCategory) {
   const key = normalizeCategory(category);
   if (key === normalizeCategory(childCategory || '') ||
-    /^(chi ho|thu ho|cho vay|tra no|dau tu|tiet kiem|quy du phong|quy khan cap|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?|con cai|chi cho con)$/.test(key)) return null;
+    /^(chi ho|thu ho|tra tien thu ho|cho vay|tra no|dau tu|tiet kiem|quy du phong|quy khan cap|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?|con cai|chi cho con)$/.test(key)) return null;
   return ideaJars.get(key) || categoryRules.find(([, pattern]) => pattern.test(key))?.[0] || 'needs';
 }
 
@@ -139,7 +139,7 @@ function cashFlow(rows, wallets, goals) {
   const active = wallets && new Set(wallets);
   const funds = new Map((goals || []).filter(g => !active || active.has(g.wallet)).map(g => [g.id, g]));
   const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0,
-    advances: 0, recoveries: [], recovered: 0 };
+    refunds: 0, initial: 0, advances: 0, recoveries: [], recovered: 0 };
   for (const row of rows) {
     const goal = funds.get(row.goalId);
     const delta = goal ? readGoalBalanceLink(row, goal).goalDelta : 0;
@@ -151,6 +151,10 @@ function cashFlow(rows, wallets, goals) {
       : Number(row.amount || 0) * (row.type === 'INCOME' ? 1 : -1);
     flow.net += value;
     if (row.transferId || ['Chuyển khoản đi', 'Chuyển khoản đến'].includes(row.category)) flow.transfers += value;
+    else if (row.category === 'Số dư đầu kỳ' && value > 0) flow.initial += value;
+    else if (row.category === REFUND && value > 0) flow.refunds += value;
+    else if (row.category === COLLECTION && value > 0) continue;
+    else if (row.category === REMITTANCE && value < 0) continue;
     else if (isSalary(row) && value > 0) {
       flow.salary += value;
       if (!flow.payday || row.date < flow.payday) flow.payday = row.date;
@@ -166,7 +170,7 @@ function cashFlow(rows, wallets, goals) {
   return flow;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, locked = 0 }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0 }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   const childPaid = transactions.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
   const repaid = buildSalaryPicture({ transactions, goals, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
@@ -174,8 +178,11 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   const unassigned = actual.get('') || 0;
   const flow = cashFlow(transactions, wallets, goals);
   const ready = flow.salary > 0;
-  const available = walletTotal - locked;
-  flow.opening = available - flow.net + flow.locked;
+  const movement = heldAt(transactions);
+  const held = Math.max(0, heldBefore + movement);
+  const available = walletTotal - locked - held;
+  flow.opening = walletTotal - locked - flow.net + flow.locked - Math.max(0, heldBefore) + flow.initial;
+  flow.collectionGap = movement + Math.max(0, heldBefore) - held;
   flow.receipts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const spent = SIX_JARS.reduce((sum, { id }) => sum + (actual.get(id) || 0), 0);
   flow.outside = flow.paid - spent;
@@ -197,7 +204,7 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   const jarDifference = ready ? remainingTotal - available : null;
 
   return {
-    remainingTotal, jarDifference,
+    remainingTotal, jarDifference, held,
     flow, ready, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
     previousUnassigned: previous.get('') || 0,
     jars,
@@ -216,11 +223,13 @@ export function buildJarHistory({ history, ...options }) {
   const current = periodKey(year, month);
   const rows = history.filter(entry => entry.period > current).flatMap(entry => entry.transactions);
   const later = cashFlow(rows, options.wallets, options.goals);
+  const earlier = history.filter(entry => entry.period < current).flatMap(entry => entry.transactions);
   const plan = buildSixJarPlan({
+    heldBefore: heldAt(earlier),
     ...options, walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
     previousTransactions: byMonth.get(previous),
   });
-  const prior = cashFlow(history.filter(entry => entry.period < current).flatMap(entry => entry.transactions), options.wallets, options.goals);
+  const prior = cashFlow(earlier, options.wallets, options.goals);
   plan.difference = plan.walletTotal - prior.net - plan.flow.net;
   return plan;
 }

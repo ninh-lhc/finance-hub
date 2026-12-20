@@ -293,3 +293,11 @@ it('matches cash and bank balances after excluding fully locked wallets', () => 
   expect(plan).toMatchObject({ remainingTotal: cash + bank, jarDifference: 0, pool: 4858530 });
   expect(plan.jars.reduce((sum, jar) => sum + jar.remaining, 0)).toBe(3800000);
 });
+
+it('reserves money held for others across months and separates opening balances', () => {
+  const held = {type:'INCOME',category:'Thu hộ',amount:500000,date:'2026-10-01'};
+  const opening = {type:'INCOME',category:'Số dư đầu kỳ',amount:200000,date:'2026-11-01'};
+  const transactions = [salary,opening,expense('Trả tiền thu hộ',200000)];
+  const plan = buildJarHistory({...input,transactions,history:[{period:'2026-10',transactions:[held]}],walletTotal:10200000});
+  expect(plan).toMatchObject({held:300000,spent:0,available:9900000,pool:9900000,flow:{opening:200000,receipts:[],otherPaid:0}});
+});

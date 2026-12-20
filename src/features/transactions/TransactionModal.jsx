@@ -3,7 +3,7 @@ import { isSalary } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
-import { isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
+import { PASS_THROUGH_INCOME, splitReceipt, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
 
 function GoalSelect({ label, emptyLabel, goals, value, onChange, hint, hintTone }) {
   if (!goals.length) return null;
@@ -52,9 +52,11 @@ export default function TransactionModal(props) {
     isSavingTransaction,
     goals,
     walletBalances,
-    currentLoans,
+    currentLoans, receiptOptions = [], selectedAdvance,
   } = props;
 
+  const isReceipt = formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
+  const breakdown = selectedAdvance && splitReceipt(formData.amount, selectedAdvance.remaining);
   const chargedWallet = formData.type === 'INCOME'
     ? null
     : (formData.type === 'EXPENSE' && useLinkedWallet && formData.linkedWallet)
@@ -88,6 +90,7 @@ export default function TransactionModal(props) {
       ...formData,
       type,
       category,
+      receiptExpenseId: '',
       goalId: '',
       fromGoalId: '',
       toGoalId: '',
@@ -100,7 +103,7 @@ export default function TransactionModal(props) {
 
         <div className="flex justify-between items-center mb-6 flex-shrink-0">
           <h3 className="text-xs font-black text-[#1B2559] uppercase tracking-widest italic">
-            {editingTxId ? 'Cập nhật giao dịch' : formData.type === 'INCOME' ? 'Thêm thu nhập' : formData.type === 'EXPENSE' ? 'Ghi khoản chi' : 'Chuyển khoản nội bộ'}
+            {isReceipt ? 'Nhận lại tiền chi hộ' : editingTxId ? 'Cập nhật giao dịch' : formData.type === 'INCOME' ? 'Thêm thu nhập' : formData.type === 'EXPENSE' ? 'Ghi khoản chi' : 'Chuyển khoản nội bộ'}
           </h3>
           <button onClick={handleCloseModal} className="p-2.5 bg-gray-50 rounded-full text-gray-400 hover:text-gray-600 transition-all"><X size={18}/></button>
         </div>
@@ -114,6 +117,9 @@ export default function TransactionModal(props) {
         )}
 
         <div className="space-y-5">
+          {!editingTxId && formData.type === 'INCOME' && !isReceipt && (
+            <button type="button" onClick={() => switchType('INCOME', PASS_THROUGH_INCOME)} className="w-full rounded-xl bg-[#F4F7FE] p-3 text-sm font-semibold text-[#4318FF]">Nhận lại tiền chi hộ</button>
+          )}
           {isSalary(formData) && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs">Kỳ lương
@@ -124,7 +130,7 @@ export default function TransactionModal(props) {
             </div>
           )}
           <div className="space-y-1.5">
-            <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Số tiền (VND)</label>
+            <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">{isReceipt ? 'Số tiền thực nhận (VND)' : 'Số tiền (VND)'}</label>
             <div className="relative">
               <input type="text" inputMode="numeric" className="w-full h-14 bg-[#F4F7FE] rounded-2xl px-6 text-3xl font-black text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20 transition-all" placeholder="0" autoFocus value={utils.formatInputNumber(formData.amount)} onChange={e => setFormData({...formData, amount: utils.parseInputNumber(e.target.value)})} />
             </div>
@@ -153,13 +159,43 @@ export default function TransactionModal(props) {
             ) : (
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Danh mục</label>
-                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={formData.category || ''} onChange={e => setFormData({...formData, category: e.target.value})}>
-                  {(categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).map(c => <option key={c} value={c}>{c}</option>)}
+                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={formData.category || ''} onChange={e => setFormData({...formData, category: e.target.value, receiptExpenseId: ''})}>
+                  {(categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).map(c => <option key={c} value={c}>{c === PASS_THROUGH_INCOME ? 'Nhận lại tiền chi hộ' : c}</option>)}
                 </select>
               </div>
             )}
           </div>
 
+          {isReceipt && (
+            <div className="space-y-3 rounded-2xl border border-slate-200 p-4 text-sm text-[#1B2559]">
+              <label className="grid gap-2 font-semibold">Khoản đã chi hộ
+                <select className="min-w-0 w-full rounded-xl bg-[#F4F7FE] p-3 text-xs" value={selectedAdvance?.transaction.id || ''}
+                  onChange={event => setFormData({ ...formData, receiptExpenseId: event.target.value })}>
+                  <option value="">Chọn khoản cần nhận lại</option>
+                  {receiptOptions.map(({transaction: row, remaining}) => <option key={row.id} value={row.id}>
+                    {utils.formatDisplayDate(row.date)} · {row.note || row.wallet} · {utils.formatVND(remaining)}
+                  </option>)}
+                </select>
+              </label>
+              {!receiptOptions.length && <p>Chưa tìm thấy khoản chờ nhận đến ngày đã chọn.</p>}
+              {breakdown && <>
+                <p className="text-xs text-slate-600">{selectedAdvance.transaction.note || 'Chi hộ'} · {selectedAdvance.transaction.linkedWallet || selectedAdvance.transaction.wallet}</p>
+                {[
+                  ['Đã ứng', selectedAdvance.transaction.amount], ['Đã nhận trước đó', selectedAdvance.received],
+                  ['Hoàn gốc lần này', breakdown.principal], ['Hoa hồng', breakdown.commission], ['Còn phải thu', breakdown.outstanding],
+                ].map(([label, amount]) => <div key={label} className="flex justify-between gap-2"><span>{label}</span><strong>{utils.formatVND(amount)}</strong></div>)}
+                {!!breakdown.commission && <p className="text-xs text-slate-600">Phần dư tính là hoa hồng. Không nhập thêm một giao dịch thu.</p>}
+              </>}
+            </div>
+          )}
+          {formData.type !== 'TRANSFER' && <p className="text-xs text-slate-600">{({
+            'Chi hộ': 'Bạn ứng tiền trước. Khi được trả, chọn Thu → Thu nợ/Hoàn ứng.',
+            'Thu nợ/Hoàn ứng': 'Nhập toàn bộ số tiền thực nhận và chọn ví nhận tiền.',
+            'Thu hộ': 'Tiền người khác nhờ giữ. Khi giao lại, chọn Chi → Trả tiền thu hộ.',
+            'Trả tiền thu hộ': 'Giao lại tiền đã nhận hộ. Không tính vào chi tiêu cá nhân.',
+            'Hoàn tiền mua hàng': 'Tiền hoàn về ví. Giữ nguyên khoản mua gốc, không tính là thu nhập hay thu hồi chi hộ.',
+            'Hoa hồng': 'Chỉ dùng cho hoa hồng riêng, chưa tính trong khoản nhận lại.',
+          })[formData.category]}</p>}
           {chargedLocked > 0 && (
             <p className="text-[10px] font-bold text-[#FFA800] leading-relaxed">
               {chargedWallet} đang khóa {chargedLocks.map((lock) => `${lock.name} ${utils.formatVND(lock.amount)}`).join(', ')}. Còn chi được {utils.formatVND(chargedBalance - chargedLocked)}.
@@ -226,7 +262,7 @@ export default function TransactionModal(props) {
             <input type="date" className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none border-2 border-transparent focus:border-[#4318FF]/20" value={formData.date || utils.getLocalYMD()} onChange={e => setFormData({...formData, date: e.target.value})} />
           </div>
 
-          <button onClick={onSaveTransaction} disabled={goalBlocked || isSavingTransaction} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
+          <button onClick={onSaveTransaction} disabled={goalBlocked || isSavingTransaction || (isReceipt && !selectedAdvance)} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
             {isSavingTransaction ? 'Đang lưu...' : editingTxId ? 'Lưu thay đổi' : 'Xác nhận giao dịch'}
           </button>
         </div>

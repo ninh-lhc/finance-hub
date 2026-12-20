@@ -56,6 +56,7 @@ export async function saveTransactionToFirestore({
   getCollectionRef,
   getDocRef,
   payload,
+  receiptExpenseId,
   editingTransactionId,
   originalTransaction,
   isTransferCreate,
@@ -133,6 +134,13 @@ export async function saveTransactionToFirestore({
     }
     if (originalRef && previousCollection !== actualCol) transaction.delete(originalRef);
     transaction.set(destinationRef, next);
+    if (receiptExpenseId) {
+      transaction.set(getDocRef('reimbursementLinks', destinationRef.id), {
+        receiptKey: destinationRef.id, expenseKey: receiptExpenseId,
+      });
+    } else if (previous?.category === 'Thu nợ/Hoàn ứng') {
+      transaction.delete(getDocRef('reimbursementLinks', destinationRef.id));
+    }
     const impacts = previous
       ? getTransactionUpdateBalanceImpact({ previousTransaction: previous, nextTransaction: next })
       : getTransactionBalanceImpact(next);
@@ -158,6 +166,7 @@ export async function deleteTransactionFromFirestore({
     const rows = snapshots.map((snapshot) => snapshot.data());
     const goals = await readLinkedGoals(batch, getDocRef, rows);
     for (const snapshot of snapshots) batch.delete(snapshot.ref);
+    if (rows.some(row => row.category === 'Thu nợ/Hoàn ứng')) batch.delete(getDocRef('reimbursementLinks', documentId));
     const repaymentId = rows.find((row) => row.fundRepaymentId)?.fundRepaymentId;
     if (repaymentId) {
       batch.delete(getDocRef('fundRepayments', repaymentId));

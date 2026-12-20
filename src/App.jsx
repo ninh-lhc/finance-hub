@@ -56,7 +56,7 @@ import {
   deleteGoalFromFirestore,
   lockFundRepayment,
 } from './services/finance/planningService.js';
-import { buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
+import { PASS_THROUGH_INCOME, splitReceipt, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
 import { getTransactionMonthCollectionNames, isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
@@ -338,6 +338,15 @@ export default function App() {
     ? buildFinanceContext(history.flatMap((entry) => entry.transactions), goals, reimbursementLinks)
     : undefined, [history, goals, reimbursementLinks]);
   const todayKey = utils.getLocalYMD();
+  const isReceipt = formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
+  const receiptOptions = useMemo(() => {
+    if (!showModal || !isReceipt || !history) return [];
+    const date = formData.date || todayKey;
+    const rows = history.flatMap(entry => entry.transactions).filter(row => row.id !== editingTxId && row.date <= date);
+    return buildFinanceContext(rows, goals, reimbursementLinks).advances(date)
+      .filter(item => item.remaining > 0 && item.transaction.id);
+  }, [history, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
+  const selectedAdvance = receiptOptions.find(item => item.transaction.id === formData.receiptExpenseId);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
     history, goals, repayments: fundRepayments, through: todayKey,
   }), [history, goals, fundRepayments, todayKey]);
@@ -576,6 +585,10 @@ export default function App() {
 
     saveTransaction: async () => {
       if (!user || saveTransactionLock.current) return;
+      if (isReceipt && !selectedAdvance) {
+        showToast('Chọn khoản chi hộ còn thiếu trước khi lưu.', 'warning');
+        return;
+      }
       let transferGoalOut = { goalId: '', goalDelta: 0 };
       let transferGoalIn = { goalId: '', goalDelta: 0 };
       if (modalType === 'TRANSACTION') {
@@ -621,6 +634,12 @@ export default function App() {
       const originalTx = payload.originalTx;
       let savedTransactionId;
       delete payload.originalTx;
+      delete payload.receiptExpenseId;
+      const receiptExpenseId = isReceipt ? selectedAdvance.transaction.id : '';
+      if (isReceipt || originalTx?.category === PASS_THROUGH_INCOME) {
+        payload.commissionFor = receiptExpenseId;
+        payload.confirmedCommission = isReceipt ? splitReceipt(payload.amount, selectedAdvance.remaining).commission : 0;
+      }
       
       if (modalType === 'TRANSACTION') {
           if (!payload.date) payload.date = utils.getLocalYMD();
@@ -677,6 +696,7 @@ export default function App() {
             payload,
             editingTransactionId: editingTxId,
             originalTransaction: originalTx,
+            receiptExpenseId,
             isTransferCreate: false,
           });
       } else {
@@ -690,7 +710,9 @@ export default function App() {
             payload: { ...payload, id: savedTransactionId },
             goals,
             fundRepayments,
-            reimbursementLinks,
+            reimbursementLinks: receiptExpenseId
+              ? [...reimbursementLinks, { receiptKey: savedTransactionId, expenseKey: receiptExpenseId }]
+              : reimbursementLinks,
             getCollectionRef,
             getDocRef,
           });
@@ -944,11 +966,12 @@ export default function App() {
     reader.readAsText(file);
   };
 
-  const handleEditTransaction = (tx) => {
+  const handleEditTransaction = (entry) => {
+    const tx = entry.sourceReceipt || entry;
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
-    setFormData({ type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
+    setFormData({ receiptExpenseId: financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
     setUseLinkedWallet(!!tx.linkedWallet);
     setShowModal(true);
   };
@@ -1065,6 +1088,9 @@ export default function App() {
      const amountEdited = previousGoal
        ? goalAmountWasEdited(previousGoal.amount, payload.amount)
        : false;
+     if (amountEdited && isEmergencyGoal(previousGoal) && (!currentLoans || currentLoans.some(loan => loan.goalId === editingId && loan.amount > 0))) {
+       if (!window.confirm('Sửa số dư quỹ không làm giảm nợ. Để trả nợ, hãy dùng Chuyển vào quỹ. Vẫn sửa số dư?')) return;
+     }
      await saveGoalToFirestore({
        getCollectionRef,
        getDocRef,
@@ -1127,6 +1153,16 @@ export default function App() {
          {/* --- DASHBOARD TAB --- */}
          {activeTab === 'dashboard' && (
             <DashboardView
+              advances={financeContext?.advances(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-31') || []}
+              onReceive={({ transaction, remaining }) => {
+                setModalType('TRANSACTION');
+                setEditingTxId(null);
+                setUseLinkedWallet(false);
+                setFormData({ type: 'INCOME', category: PASS_THROUGH_INCOME, date: todayKey,
+                  wallet: wallets.includes(transaction.wallet) ? transaction.wallet : wallets[0],
+                  amount: remaining, receiptExpenseId: transaction.id, note: transaction.note || '' });
+                setShowModal(true);
+              }}
               logic={logic}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
@@ -1316,6 +1352,8 @@ export default function App() {
       {/* --- GIAO DIỆN NHẬP GIAO DỊCH (MODAL) --- */}
       {showModal && (
             <TransactionModal
+              receiptOptions={receiptOptions}
+              selectedAdvance={selectedAdvance}
               currentLoans={currentLoans}
               editingTxId={editingTxId}
               formData={formData}

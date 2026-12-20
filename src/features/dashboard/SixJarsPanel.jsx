@@ -169,15 +169,17 @@ function BudgetOverview({ plan }) {
       </summary>
       <div className="grid gap-6 pb-4 leading-relaxed md:grid-cols-2">
         <div className="space-y-2">
-          {line('Tháng trước còn lại (ước tính)', flow.opening)}
+          {line('Dư đầu kỳ (ước tính)', flow.opening)}
           {line('Lương thực nhận', flow.salary)}
           {groups.map(([label, test]) => {
             const rows = flow.receipts.filter(test);
             return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
           })}
+          {!!flow.refunds && line('Hoàn tiền mua hàng', flow.refunds)}
           {receiptList('Thu nợ / hoàn ứng', flow.recoveries, flow.recovered)}
           {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
           {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}
+          {!!flow.collectionGap && line('Chênh lệch thu hộ cần kiểm tra', flow.collectionGap)}
           {!!flow.transfers && line('Chuyển ví chênh lệch', flow.transfers)}
           {!!plan.childPaid && line('Chi cho con', -plan.childPaid)}
           {!!flow.advances && line('Chi hộ', -flow.advances)}
@@ -187,8 +189,10 @@ function BudgetOverview({ plan }) {
           {ready && line('Ngân sách 6 hũ cả tháng', plan.pool)}
           {line('Chi trong 6 hũ', -plan.spent)}
           {ready && line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
-          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · khả dụng', value)}</div>)}
+          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + (plan.held ? ' · gồm tiền giữ hộ' : ' · khả dụng'), value)}</div>)}
+          {!!plan.held && plan.walletParts && line('Trừ tiền giữ hộ', -plan.held)}
           {line('Tiền khả dụng', plan.available)}
+          {!!plan.held && line('Đang giữ hộ', plan.held)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
           {!!flow.deposited && <p>Tiền nạp hoặc trả quỹ đã được trừ khỏi số còn dùng được.</p>}

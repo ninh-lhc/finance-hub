@@ -374,7 +374,7 @@ export default function DashboardView(props) {
     monthComparison,
     handleEditTransaction,
     comparisonReady,
-    sixJarsPanel,
+    advances = [], onReceive, sixJarsPanel,
   } = props;
 
   const [activeDay, setActiveDay] = useState(null);
@@ -449,6 +449,7 @@ export default function DashboardView(props) {
           <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{shownMoney(showBalance, logic.spendableBal)}</p>
           <p className="relative text-[13px] text-white mt-2 leading-5">
             Thực tế {shownMoney(showBalance, logic.globalBal)} · Khóa quỹ {shownMoney(showBalance, logic.totalGoalsAmount)}
+            {logic.held > 0 && <> · Giữ hộ {shownMoney(showBalance, logic.held)}</>}
           </p>
         </div>
         <ColorStat
@@ -486,6 +487,23 @@ export default function DashboardView(props) {
         />
       </div>
       <SalaryNotes picture={logic.salaryPicture} />
+      {advances.some(item => item.remaining > 0 || item.transaction.date?.startsWith(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0'))) && (
+        <details className="rounded-2xl border border-slate-100 bg-white p-4 text-sm text-[#1B2559]">
+          <summary className="cursor-pointer font-bold">Chi hộ · {advances.filter(item => item.remaining > 0).length} khoản chờ nhận lại</summary>
+          {advances.filter(item => item.remaining > 0 || item.transaction.date?.startsWith(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0'))).reverse().map(item => (
+            <div key={item.transaction.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+              <div>
+                <strong>{item.transaction.note || 'Chi hộ'}</strong>
+                <p className="text-xs text-slate-600">{utils.formatDisplayDate(item.transaction.date)} · {item.transaction.linkedWallet || item.transaction.wallet} · Đã ứng {shownMoney(showBalance, item.transaction.amount)} · Đã nhận {shownMoney(showBalance, item.received)}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <strong>{item.remaining ? 'Còn ' + shownMoney(showBalance, item.remaining) : 'Đã nhận đủ'}</strong>
+                {item.remaining > 0 && logic.isCurrentMonthView && <button type="button" onClick={() => onReceive(item)} className="rounded-xl bg-[#4318FF] px-4 py-3 text-xs font-bold text-white">Nhận lại</button>}
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
 
       {sixJarsPanel}
 

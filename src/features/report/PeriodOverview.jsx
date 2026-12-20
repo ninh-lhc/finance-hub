@@ -154,7 +154,7 @@ function CategoryTransactions({ picked, rows, onClose, onOpen }) {
       </div>
       <p className="text-xs text-slate-400 mb-3">
         {rows.length} khoản
-        {picked.name === 'Hoa hồng' ? ' · Hoa hồng là phần Thu nợ/Hoàn ứng dư hơn Chi hộ' : ''}
+        {picked.name === 'Hoa hồng' ? ' · Hoa hồng được ghi riêng khi thực nhận' : ''}
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-slate-400">Kỳ này không có giao dịch trong mục này.</p>
