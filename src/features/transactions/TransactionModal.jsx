@@ -3,7 +3,7 @@ import { isSalary } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
-import { PASS_THROUGH_INCOME, splitReceipt, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
+import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, splitReceipt, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
 
 function GoalSelect({ label, emptyLabel, goals, value, onChange, hint, hintTone }) {
   if (!goals.length) return null;
@@ -55,7 +55,7 @@ export default function TransactionModal(props) {
     currentLoans, receiptOptions = [], selectedAdvance,
   } = props;
 
-  const isReceipt = formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
+  const isReceipt = !isClosedAdvanceMonth(formData) && formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
   const breakdown = selectedAdvance && splitReceipt(formData.amount, selectedAdvance.remaining);
   const chargedWallet = formData.type === 'INCOME'
     ? null

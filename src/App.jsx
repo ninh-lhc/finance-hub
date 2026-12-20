@@ -56,7 +56,7 @@ import {
   deleteGoalFromFirestore,
   lockFundRepayment,
 } from './services/finance/planningService.js';
-import { PASS_THROUGH_INCOME, splitReceipt, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
+import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, splitReceipt, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
 import { getTransactionMonthCollectionNames, isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
@@ -338,7 +338,7 @@ export default function App() {
     ? buildFinanceContext(history.flatMap((entry) => entry.transactions), goals, reimbursementLinks)
     : undefined, [history, goals, reimbursementLinks]);
   const todayKey = utils.getLocalYMD();
-  const isReceipt = formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
+  const isReceipt = !isClosedAdvanceMonth(formData) && formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
   const receiptOptions = useMemo(() => {
     if (!showModal || !isReceipt || !history) return [];
     const date = formData.date || todayKey;

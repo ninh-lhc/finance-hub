@@ -55,7 +55,7 @@ export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursemen
               <FlowRow
                 key={item.id || `${item.date}-chi-ho-${item.amount}-${item.note}`}
                 item={item}
-                title={item.fromFund ? 'Chi hộ · lấy từ quỹ' : 'Chi hộ'}
+                title={item.settled ? 'Chi hộ · Đã nhận đủ tháng 11/2026' : item.fromFund ? 'Chi hộ · lấy từ quỹ' : 'Chi hộ'}
                 detail={rowDetail(item)}
                 amount={`-${utils.formatVND(item.amount)}`}
                 tone="expense-ink"

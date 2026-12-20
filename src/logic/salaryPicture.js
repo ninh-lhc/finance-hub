@@ -193,6 +193,10 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
   };
 }
 
+// November 2026 was settled before item-by-item tracking started.
+// Retain historical amounts without creating wallet movements or new debts.
+export const isClosedAdvanceMonth = row => row?.date?.slice(0, 7) === '2026-11';
+
 export function splitReceipt(amount, remaining) {
   const received = Math.max(0, Number(amount) || 0);
   return {
@@ -211,6 +215,7 @@ export function personalIncomeEntry(row, context) {
 
 export function buildFinanceContext(transactions, goals, reimbursementLinks = []) {
   const open = [];
+  let closedPrincipal = 0;
   const receipts = new Map();
   const choices = new Map();
   const links = new Map(reimbursementLinks.map(({ receiptKey, expenseKey }) => [receiptKey, expenseKey]));
@@ -221,6 +226,10 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
   for (const transaction of ordered) {
     const amount = Number(transaction.amount || 0);
     if (amount <= 0) continue;
+    if (isClosedAdvanceMonth(transaction)) {
+      if (transaction.type === 'EXPENSE' && transaction.category === PASS_THROUGH_EXPENSE) closedPrincipal += amount;
+      continue;
+    }
     if (transaction.type === 'EXPENSE' && transaction.category === PASS_THROUGH_EXPENSE) {
       open.push({ transaction, remaining: amount, payments: [] });
     }
@@ -252,6 +261,14 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
       && transaction.confirmedCommission === remainder ? remainder : 0;
     receipts.set(receiptKey, { matched: amount - remainder, commission, unmatched: remainder - commission, allocations });
   }
+  // Keep the former monthly aggregate split for recorded November receipts.
+  for (const row of ordered) {
+    if (!isClosedAdvanceMonth(row) || row.type !== 'INCOME' || row.category !== PASS_THROUGH_INCOME) continue;
+    const amount = Number(row.amount || 0);
+    const matched = Math.min(closedPrincipal, amount);
+    closedPrincipal -= matched;
+    receipts.set(transactionKey(row), { matched, commission: amount - matched, unmatched: 0, allocations: [] });
+  }
   const expenses = new Map(open.map((item) => [transactionKey(item.transaction), item]));
 
   return {
@@ -265,7 +282,7 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
     }),
     receipt: (transaction) => receipts.get(transactionKey(transaction)),
     candidates: (receipt) => choices.get(transactionKey(receipt)) || [],
-    linkedExpenseKey: (receipt) => links.get(transactionKey(receipt)),
+    linkedExpenseKey: (receipt) => isClosedAdvanceMonth(receipt) ? undefined : links.get(transactionKey(receipt)),
     reconcile(scope, through = scope.reduce((latest, transaction) => transaction.date > latest ? transaction.date : latest, '')) {
       let matched = 0;
       let commission = 0;
@@ -436,7 +453,7 @@ export function listFlowItems(transactions = [], goals = [], context) {
       }));
     }
     if (isCountedExpense(transaction) && transaction.category === PASS_THROUGH_EXPENSE) {
-      helped.push(flowEntry(transaction, amount, { fromFund: funds.has(transaction.goalId) && Number(transaction.goalDelta || 0) < 0 }));
+      helped.push(flowEntry(transaction, amount, { settled: isClosedAdvanceMonth(transaction), fromFund: funds.has(transaction.goalId) && Number(transaction.goalDelta || 0) < 0 }));
     }
     if (isFundBorrow(transaction, goals)) directSpends.push(flowEntry(transaction, amount));
   });

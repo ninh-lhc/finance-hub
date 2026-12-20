@@ -50,10 +50,10 @@ describe('buildSalaryPicture', () => {
     const picture = buildSalaryPicture({
       goals,
       transactions: [
-        tx({ type: 'INCOME', category: 'Lương', amount: 9_700_000, date: '2026-11-01' }),
-        tx({ type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 4_300_000, date: '2026-11-05' }),
-        tx({ type: 'EXPENSE', category: 'Chi hộ', amount: 3_342_750, date: '2026-11-03' }),
-        tx({ type: 'EXPENSE', category: 'Ăn uống', amount: 1_000_000, date: '2026-11-04' }),
+        tx({ type: 'INCOME', category: 'Lương', amount: 9_700_000, date: '2027-01-01' }),
+        tx({ type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 4_300_000, date: '2027-01-05' }),
+        tx({ type: 'EXPENSE', category: 'Chi hộ', amount: 3_342_750, date: '2027-01-03' }),
+        tx({ type: 'EXPENSE', category: 'Ăn uống', amount: 1_000_000, date: '2027-01-04' }),
       ],
     });
 
@@ -218,23 +218,23 @@ describe('buildSalaryPicture', () => {
 
   it('does not assume that unrelated receipts settle advances', () => {
     const advances = [70, 45].map((amount, i) => tx({ id: String(i), type: 'EXPENSE',
-      category: 'Chi hộ', amount, date: '2026-11-01', wallet: 'A' }));
+      category: 'Chi hộ', amount, date: '2027-01-01', wallet: 'A' }));
     const receipt = (id, date, amount, wallet) => tx({ id, date, amount, wallet,
       type: 'INCOME', category: 'Thu nợ/Hoàn ứng' });
-    const receipts = [receipt('a', '2026-11-02', 50, 'B'), receipt('b', '2026-11-03', 80, 'A'),
-      receipt('c', '2026-11-04', 20, 'B')];
+    const receipts = [receipt('a', '2027-01-02', 50, 'B'), receipt('b', '2027-01-03', 80, 'A'),
+      receipt('c', '2027-01-04', 20, 'B')];
     const transactions = [...receipts, ...advances];
     const context = buildFinanceContext(transactions, []);
     expect(context.reconcile(transactions)).toMatchObject({ matched: 0, commission: 0, unreimbursed: 115, unmatchedReimbursement: 150 });
-    expect(context.reconcile(advances, '2026-11-02').unreimbursed).toBe(115);
+    expect(context.reconcile(advances, '2027-01-02').unreimbursed).toBe(115);
     expect(receipts.map((item) => context.receipt(item))).toEqual([undefined, undefined, undefined]);
     expect(context.reconcile(transactions.filter((item) => item.wallet === 'B')).commission).toBe(0);
   });
 
   it('leaves equal advances pending unless a receipt is explicitly linked', () => {
-    const first = tx({ id: 'first', type: 'EXPENSE', category: 'Chi hộ', date: '2026-10-01', amount: 100 });
-    const second = tx({ id: 'second', type: 'EXPENSE', category: 'Chi hộ', date: '2026-10-02', amount: 100 });
-    const receipt = tx({ id: 'receipt', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', date: '2026-11-01', amount: 100 });
+    const first = tx({ id: 'first', type: 'EXPENSE', category: 'Chi hộ', date: '2026-12-01', amount: 100 });
+    const second = tx({ id: 'second', type: 'EXPENSE', category: 'Chi hộ', date: '2026-12-02', amount: 100 });
+    const receipt = tx({ id: 'receipt', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', date: '2027-01-01', amount: 100 });
     const context = buildFinanceContext([first, second, receipt], goals);
     expect(buildSalaryPicture({ transactions: [receipt], context })).toMatchObject({
       commission: 0, matched: 0, unmatchedReimbursement: 100,
@@ -248,10 +248,10 @@ describe('buildSalaryPicture', () => {
   });
 
   it('uses only the unique matching balance and leaves excess for review', () => {
-    const first = tx({ id: 'old', date: '2026-11-30', type: 'EXPENSE', category: 'Chi hộ', amount: 60 });
-    const second = tx({ id: 'new', date: '2026-12-01', type: 'EXPENSE', category: 'Chi hộ', amount: 100, note: 'Đi chợ' });
-    const payment = tx({ id: 'receipt', date: '2026-12-02', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 100, note: 'Đi chợ' });
-    const last = { ...payment, id: 'last', date: '2026-12-03', amount: 80 };
+    const first = tx({ id: 'old', date: '2027-01-30', type: 'EXPENSE', category: 'Chi hộ', amount: 60 });
+    const second = tx({ id: 'new', date: '2027-02-01', type: 'EXPENSE', category: 'Chi hộ', amount: 100, note: 'Đi chợ' });
+    const payment = tx({ id: 'receipt', date: '2027-02-02', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 100, note: 'Đi chợ' });
+    const last = { ...payment, id: 'last', date: '2027-02-03', amount: 80 };
     const context = buildFinanceContext([last, second, payment, first], goals);
     expect(context.receipt(payment)).toMatchObject({ commission: 0, allocations: [
       { expense: second, amount: 100 },
@@ -260,10 +260,10 @@ describe('buildSalaryPicture', () => {
   });
 
   it('allows correcting automatic allocations after later same-day payments', () => {
-    const expense = (id) => tx({ id, date: '2026-11-30', type: 'EXPENSE', category: 'Chi hộ', amount: 100 });
+    const expense = (id) => tx({ id, date: '2027-01-30', type: 'EXPENSE', category: 'Chi hộ', amount: 100 });
     const first = expense('x');
     const second = expense('y');
-    const receipt = (id, amount) => tx({ id, date: '2026-12-01', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount });
+    const receipt = (id, amount) => tx({ id, date: '2027-02-01', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount });
     const early = receipt('a', 100);
     const late = receipt('b', 200);
     const rows = [late, first, early, second];
@@ -277,7 +277,7 @@ describe('buildSalaryPicture', () => {
       linkedExpenseKey: 'y', allocations: [{ expense: second, amount: 100 }],
     });
     expect(linked.reconcile(rows)).toMatchObject({ matched: 100, commission: 0, unreimbursed: 100, unmatchedReimbursement: 200 });
-    expect(linked.reconcile([first, second], '2026-11-30').unreimbursed).toBe(200);
+    expect(linked.reconcile([first, second], '2027-01-30').unreimbursed).toBe(200);
   });
 
   it('applies the remainder of a targeted repayment to later open borrowing from the same fund', () => {
@@ -406,4 +406,18 @@ it('splits a single selected receipt without increasing the wallet twice', () =>
   expect(personalIncomeEntry(receipt,context)).toMatchObject({category:'Hoa hồng',amount:20000,sourceReceipt:receipt});
   expect(buildFinanceContext([{...expense,amount:800000},receipt],[],links).receipt(receipt)).toMatchObject({commission:0,unmatched:120000});
   expect(buildFinanceContext([expense,receipt],[]).receipt(receipt)).toBeUndefined();
+});
+
+it('closes November 2026 without changing recorded receipts or matching December against November', () => {
+  const old = {id:'old',type:'EXPENSE',category:'Chi hộ',date:'2026-11-04',amount:900000};
+  const paid = {id:'paid',type:'INCOME',category:'Thu nợ/Hoàn ứng',date:'2026-11-08',amount:920000};
+  const current = {...old,id:'current',date:'2026-12-01'};
+  const receipt = {...paid,id:'receipt',amount:900000,date:'2026-12-02'};
+  const context = buildFinanceContext([old,paid,current,receipt],[]);
+  expect(context.advances('2026-11-30')).toEqual([]);
+  expect(context.candidates(receipt)).toEqual([current]);
+  expect(context.receipt(paid)).toMatchObject({matched:900000,commission:20000,unmatched:0});
+  expect(buildFinanceContext([old],[]).outstandingAt()).toBe(0);
+  expect(buildFinanceContext([old,receipt],[]).receipt(receipt)).toBeUndefined();
+  expect(buildFinanceContext([{...old,date:'2027-11-04'}],[]).outstandingAt()).toBe(900000);
 });
