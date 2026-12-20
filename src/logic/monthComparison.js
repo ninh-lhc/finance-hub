@@ -1,4 +1,4 @@
-import { buildSalaryPicture, isSalaryExpense, repaymentTotal, subtractFundedSpend, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
+import { buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { salaryForMonth } from './salaryPeriods.js';
 
 const OPENING_BALANCE = 'Số dư đầu kỳ';
@@ -114,19 +114,13 @@ export function buildMonthComparison({
   const previousIncome = previousPicture.income;
   const previousExpense = previousPicture.expense;
 
-  const categoriesFor = (transactions, picture) => subtractFundedSpend(
-    expenseByCategory(transactions.filter((transaction) => isSalaryExpense(transaction, goals))),
-    picture.fundedSpendByCategory,
-  );
-  const currentCategories = categoriesFor(currentTransactions, currentPicture);
-  const previousCategories = categoriesFor(previousTransactions, previousPicture);
+  const categoriesFor = (rows) => expenseByCategory(rows.filter(isSalaryExpense));
+  const currentCategories = categoriesFor(currentTransactions);
+  const previousCategories = categoriesFor(previousTransactions);
   const yearCategoryTotals = {};
   const monthlyExpenses = Array.from({ length: 12 }, (_, month) => {
     const transactions = filterByYearMonth(yearTransactions, selectedYear, month);
-    const categories = month === selectedMonth ? currentCategories : categoriesFor(
-      transactions,
-      buildSalaryPicture({ transactions, goals, context }),
-    );
+    const categories = month === selectedMonth ? currentCategories : categoriesFor(transactions);
     for (const [name, amount] of Object.entries(categories)) {
       yearCategoryTotals[name] = (yearCategoryTotals[name] || 0) + amount;
     }

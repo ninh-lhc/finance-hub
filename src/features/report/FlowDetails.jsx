@@ -29,11 +29,10 @@ export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursemen
   if (!picture || !flow) return null;
   const hasHelped = picture.helped > 0 || picture.reimbursement > 0;
   const hasFund = picture.outstandingBorrow > 0 || picture.fundBorrow > 0 || picture.repaid > 0
-    || flow.remainder > 0 || flow.transfers.length > 0 || flow.spends.length > 0;
+    || flow.transfers.length > 0 || flow.spends.length > 0;
   if (!hasHelped && !hasFund) return null;
 
   const owed = picture.outstandingBorrow ?? Math.max(0, picture.fundBorrow - picture.repaid);
-  const settled = owed === 0 && picture.repaid > 0;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-stretch">
@@ -105,9 +104,9 @@ export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursemen
         <h3 className="text-base font-semibold text-[#1B2559] mb-4">Quỹ khẩn cấp</h3>
         <div className="grid grid-cols-2 gap-3 mb-4">
           <MiniStat label="Đã mượn" value={utils.formatVND(picture.fundBorrow)} />
-          <MiniStat label="Đã chi" value={utils.formatVND(flow.spent)} />
-          <MiniStat label="Còn trong ví nhận" value={utils.formatVND(flow.remainder)} />
-          <MiniStat label={settled ? 'Đã trả' : 'Còn nợ'} value={utils.formatVND(settled ? picture.repaid : owed)} />
+          <MiniStat label="Chi trực tiếp từ quỹ" value={utils.formatVND(flow.spent)} />
+          <MiniStat label="Đã trả" value={utils.formatVND(picture.repaid)} />
+          <MiniStat label={owed ? 'Còn nợ' : 'Đã trả đủ'} value={utils.formatVND(owed)} />
         </div>
         {flow.transfers.length === 0 && flow.spends.length === 0 && flow.repayments.length === 0 ? (
           <p className="text-sm text-slate-400">Không có khoản mượn quỹ trong kỳ này.</p>

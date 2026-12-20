@@ -84,7 +84,7 @@ function JarAdjustments({ plan }) {
   if (!targets.length) return null;
 
   return (
-    <section role="status" aria-label="Điều chỉnh ngân sách" className="space-y-2">
+    <section role="status" aria-label="Điều chỉnh hạn mức tham khảo" className="space-y-2">
       {targets.map((target) => {
         const flows = plan.transfers.filter((flow) => flow.to === target.id);
         const missing = Math.max(0, -target.remaining);
@@ -138,31 +138,55 @@ function JarAdjustments({ plan }) {
 }
 
 function BudgetOverview({ plan, children }) {
-  const spent = plan.jars.reduce((sum, jar) => sum + jar.spent, 0);
-  const balance = plan.jars.reduce((sum, jar) => sum + jar.remaining, 0) - plan.uncovered;
+  const { flow, ready } = plan;
+  const money = utils.formatVND;
+  const line = (label, value) => (
+    <div className="flex justify-between gap-4"><span>{label}</span><strong>{money(value)}</strong></div>
+  );
+  const groups = ready ? [
+    ['Nhận thêm trước lương', row => row.date < flow.payday],
+    ['Nhận thêm cùng ngày lương', row => row.date === flow.payday],
+    ['Nhận thêm sau lương', row => row.date > flow.payday],
+  ] : [['Đã nhận trước lương', () => true]];
   return (
     <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
       <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
-        <span className="w-full sm:w-auto">
-          {balance < 0 ? 'Còn thiếu' : 'Còn lại trong 6 hũ'}
-          <strong className={`mt-1 block text-xl ${balance < 0 ? 'text-red-700 expense-ink' : 'text-[#1B2559]'}`}>
-            {utils.formatVND(Math.abs(balance))}
-          </strong>
+        <span className="w-full sm:w-auto">Tổng chia 6 hũ
+          <strong className="mt-1 block text-xl text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong>
         </span>
-        <span>Đã chi<strong className="mt-1 block text-sm text-[#1B2559]">{utils.formatVND(spent)}</strong></span>
-        <span>Cấp tháng này<strong className="mt-1 block text-sm text-[#1B2559]">{utils.formatVND(plan.available)}</strong></span>
-        <span className="ml-auto hidden sm:block">Cách tính</span>
-        <ChevronDown size={16} className="ml-auto sm:ml-0" aria-hidden="true" />
+        <span>Đã chi từ đầu tháng<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
+        <span>Khả dụng cuối kỳ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.available)}</strong></span>
+        <span className="ml-auto">Nguồn tiền & đối chiếu</span>
+        <ChevronDown size={16} aria-hidden="true" />
       </summary>
-      <div className="space-y-2 pb-4 leading-relaxed">
-        <p>Lương tháng này {utils.formatVND(plan.salary)}
-          {' · '}Cho con {utils.formatVND(plan.childDeduction)}
-          {plan.repaid > 0 && ` · Hoàn quỹ ${utils.formatVND(plan.repaid)}`}
-          {plan.unassigned > 0 && ` · Chưa gán hũ ${utils.formatVND(plan.unassigned)}`}
-        </p>
-        <p>{SIX_JARS.map((jar) => jar.label + ' ' + jar.weight + '%').join(' · ')}</p>
-        <p>Mỗi tháng chia hũ riêng khi có lương. Các khoản chi từ ngày 01 được tính trong tháng đó, không chuyển dư hoặc thiếu sang tháng sau.</p>
-        <p>Khi thiếu, ưu tiên bù từ Hưởng thụ, Dự phòng, Hiếu hỉ, Học tập, Sinh hoạt rồi Đầu tư. Điều chỉnh này không chuyển tiền giữa các ví.</p>
+      <div className="grid gap-6 pb-4 leading-relaxed md:grid-cols-2">
+        <div className="space-y-2">
+          {line('Tháng trước còn lại (ước tính)', flow.opening)}
+          {line('Lương thực nhận', flow.salary)}
+          {groups.map(([label, test]) => {
+            const rows = flow.receipts.filter(test);
+            if (!rows.length) return null;
+            return <div key={label}>
+              {line(label, rows.reduce((sum, row) => sum + Number(row.amount), 0))}
+              {rows.map((row, i) => <div className="pl-3 py-1" key={row.id || i}>
+                {line([row.date, row.category, row.note, row.wallet].filter(Boolean).join(' · '), Number(row.amount))}
+              </div>)}
+            </div>;
+          })}
+          {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
+          {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}
+          {!!flow.transfers && line('Chuyển ví chênh lệch', flow.transfers)}
+          {line('Chi ngoài 6 hũ (gồm chi cho con)', -flow.outside)}
+        </div>
+        <div className="space-y-2">
+          {ready && line('Tổng chia 6 hũ', plan.pool)}
+          {line('Chi trong 6 hũ', -plan.spent)}
+          {line('Tiền khả dụng', plan.available)}
+          {line('Tiền khóa trong quỹ', plan.locked)}
+          {line('Tổng số dư ví', plan.walletTotal)}
+          <p>Tiền nhận lại và tiền mượn chỉ làm thay đổi số dư. Chuyển giữa các ví không làm tăng tổng tiền.</p>
+          <p>Số dư đầu tháng được tính ngược từ số dư ví và các giao dịch đã ghi.</p>
+        </div>
         {children}
       </div>
     </details>
@@ -193,15 +217,15 @@ function JarSuggestions({ suggestions }) {
 function jarStatus(jar, usage) {
   if (jar.remaining < 0) return ['over', 'Còn thiếu'];
   if (jar.shortfall > 0) return ['covered', 'Đã bù đủ'];
-  if (usage === null) return ['idle', jar.allocation > 0 ? 'Đã điều chuyển' : 'Chưa có hạn mức'];
-  if (jar.remaining === 0) return ['low', 'Đã dùng hết'];
-  if (usage >= 90) return ['low', 'Sắp hết · Còn lại'];
-  if (usage >= 70) return ['watch', 'Lưu ý · Còn lại'];
-  if (usage > 0) return ['safe', 'Còn lại'];
-  return ['idle', 'Chưa chi · Còn lại'];
+  if (usage === null) return ['idle', jar.allocation > 0 ? 'Đã bù cho hũ khác' : 'Chưa có hạn mức'];
+  if (jar.remaining === 0) return ['low', 'Hết hạn mức'];
+  if (usage >= 90) return ['low', 'Sắp hết hạn mức'];
+  if (usage >= 70) return ['watch', 'Gần hạn mức'];
+  if (usage > 0) return ['safe', 'Trong hạn mức'];
+  return ['idle', 'Chưa chi'];
 }
 
-function JarCard({ jar, assigned, budgets, children }) {
+function JarCard({ ready, jar, assigned, budgets, children }) {
   const Icon = jarIcons[jar.id];
   const over = jar.remaining < 0;
   const usage = jar.limit > 0 ? (jar.spent / jar.limit) * 100 : null;
@@ -217,32 +241,33 @@ function JarCard({ jar, assigned, budgets, children }) {
             <Icon size={17} className="shrink-0 text-[var(--jar-ink)]" aria-hidden="true" />
             {jar.label}
           </h3>
-          <p className="mt-2 text-xs text-slate-600">{description}</p>
-          <p className="break-words text-lg font-bold tracking-tight text-[color:var(--status-ink)]">
-            {utils.formatVND(Math.abs(jar.remaining))}
+          <p className="mt-2 text-xs text-slate-600">{ready ? 'Còn lại' : 'Chờ lương'} · {jar.weight}%</p>
+          <p className="break-words text-lg font-bold tracking-tight text-[#1B2559]">
+            {ready ? utils.formatVND(jar.remaining) : '—'}
           </p>
-          <p className="mt-2 text-xs text-slate-600">Đã chi {utils.formatVND(jar.spent)}</p>
+          <p className="mt-2 text-xs font-semibold text-[color:var(--status-ink)]">Đã chi {utils.formatVND(jar.spent)}</p>
+          <p className="text-xs text-slate-600">{ready ? description : 'Đã ghi nhận theo danh mục'}</p>
         </div>
       </div>
       <details className="mt-2 border-t border-slate-200 text-xs text-slate-600">
         <summary className="six-jar-toggle flex min-h-11 items-center gap-2 font-semibold">
           {assigned.length ? `${assigned.length} danh mục` : 'Chưa gán danh mục'}
-          {caps > jar.limit && (
+          {ready && caps > jar.limit && (
             <span className="ml-auto flex items-center gap-1 text-red-700 expense-ink">
               <TriangleAlert size={14} aria-hidden="true" /> Trần cao
             </span>
           )}
-          <ChevronDown className={caps > jar.limit ? 'shrink-0' : 'ml-auto'} size={15} aria-hidden="true" />
+          <ChevronDown className={ready && caps > jar.limit ? 'shrink-0' : 'ml-auto'} size={15} aria-hidden="true" />
         </summary>
         <div className="space-y-2 pb-4 leading-relaxed">
-          <p>Hạn mức {utils.formatVND(Math.max(0, jar.limit))}</p>
+          <p>Hạn mức tham khảo {utils.formatVND(Math.max(0, jar.limit))}</p>
           <p>Phân bổ ban đầu {utils.formatVND(jar.allocation)}</p>
-          {caps > jar.limit && (
+          {ready && caps > jar.limit && (
             <p className="text-red-700 expense-ink">
               Tổng trần danh mục {utils.formatVND(caps)} cao hơn hạn mức hũ {utils.formatVND(caps - jar.limit)}.
             </p>
           )}
-          <p>{assigned.join(' · ') || 'Chọn “Gán danh mục” để thêm danh mục vào hũ này.'}</p>
+          {!assigned.length && <p>Chọn “Gán danh mục” để thêm danh mục vào hũ này.</p>}
           <p>Tháng trước {utils.formatVND(jar.lastSpent)}</p>
           {children}
         </div>
@@ -255,8 +280,8 @@ function CategoryBudgets({ budgets, transactions, onOpenTransaction }) {
   return budgets.map(({ id, category, amount, currentSpent }) => (
     <details key={id} className="mt-2 text-xs text-slate-700">
       <summary className="cursor-pointer">
-        {category} · {utils.formatVND(currentSpent)} / {utils.formatVND(amount)}
-        {currentSpent > amount && <strong className="ml-1 text-red-700 expense-ink">Vượt {utils.formatVND(currentSpent - amount)}</strong>}
+        {category} · {utils.formatVND(currentSpent)}{amount > 0 && ` / ${utils.formatVND(amount)}`}
+        {amount > 0 && currentSpent > amount && <strong className="ml-1 text-red-700 expense-ink">Vượt {utils.formatVND(currentSpent - amount)}</strong>}
       </summary>
       {currentSpent === 0 && <p className="pl-3">Chưa có khoản chi.</p>}
       {transactions.filter((row) => row.type === 'EXPENSE' && row.category === category).map((row) => (
@@ -380,44 +405,37 @@ export default function SixJarsPanel({ settings, categories, plan, onSave, budge
       {!editing && settings && !plan && <p role="status" className="text-sm text-slate-600">Đang tải lịch sử chi tiêu…</p>}
       {!editing && settings && plan && (
         <>
-          {plan.ready && (
-            <BudgetOverview plan={plan}>
-              {plan.childFunded > 0 && <p>Quỹ đã chi cho con {utils.formatVND(plan.childFunded)}.</p>}
-              {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
-            </BudgetOverview>
-          )}
-          {plan.ready && plan.childPaid < plan.childTarget && (
-            <p className="text-xs text-slate-600">Chưa trừ {utils.formatVND(plan.childTarget - plan.childPaid)} còn thiếu cho con.</p>
-          )}
-          {!plan.ready ? (
-            <p role="status" className="text-sm text-slate-600">
-              Chờ ghi nhận lương dành cho tháng này để chia 6 hũ.
-              {' '}Đã ghi nhận {utils.formatVND(plan.jars.reduce((sum, jar) => sum + jar.spent, 0))} chi tiêu thuộc 6 hũ từ đầu tháng.
+          <BudgetOverview plan={plan}>
+            {renderBudgets(budgetProgress.filter(({ category }) => category === config.childCategory))}
+          </BudgetOverview>
+          <p className="text-xs text-slate-600">{plan.ready ? 'Tính cả chi trước lương · Mức đầy thể hiện tỷ lệ đã chi sau điều chỉnh' : 'Chưa chia hũ. Các khoản chi từ đầu tháng sẽ được tính khi nhận lương.'}</p>
+          {!!plan.difference && <p role="alert" className="text-sm expense-ink">Số dư ví lệch lịch sử giao dịch {utils.formatVND(plan.difference)}. Kiểm tra số dư ban đầu hoặc giao dịch còn thiếu.</p>}
+          {plan.available < 0 && <p role="alert">Thiếu {utils.formatVND(-plan.available)} so với tiền đã khóa.</p>}
+          {plan.ready && <JarAdjustments plan={plan} />}
+          <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {plan.jars.map((jar) => {
+              const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
+              const assigned = [...savedAssignments.keys()].filter(inJar);
+              const budgets = assigned.map((category) => budgetProgress.find((item) => item.category === category) || {
+                id: category, category, amount: 0,
+                currentSpent: transactions.filter((row) => row.type === 'EXPENSE' && row.category === category)
+                  .reduce((sum, row) => sum + Number(row.amount), 0),
+              });
+              return (
+                <JarCard ready={plan.ready} key={jar.id} jar={jar} assigned={assigned} budgets={budgets}>
+                  {renderBudgets(budgets)}
+                </JarCard>
+              );
+            })}
+          </div>
+          <JarSuggestions suggestions={plan.suggestions} />
+          {renderBudgets(budgetProgress.filter(({ category }) => category !== config.childCategory && !savedAssignments.has(category)))}
+          {(plan.unassigned > 0 || plan.previousUnassigned > 0) && (
+            <p className="text-sm text-slate-600">
+              Chi chưa gán hũ · Tháng này {utils.formatVND(plan.unassigned)} · Tháng trước {utils.formatVND(plan.previousUnassigned)}
             </p>
-          ) : (
-            <>
-              {plan.uncovered > 0 && <p className="text-xs expense-ink text-red-700">Các khoản trừ trước khi chia vượt lương {utils.formatVND(plan.uncovered)}.</p>}
-              <JarAdjustments plan={plan} />
-              <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {plan.jars.map((jar) => {
-                  const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
-                  const budgets = budgetProgress.filter(({ category }) => inJar(category));
-                  return (
-                    <JarCard key={jar.id} jar={jar} assigned={categories.filter(inJar)} budgets={budgets}>
-                      {renderBudgets(budgets)}
-                    </JarCard>
-                  );
-                })}
-              </div>
-              <JarSuggestions suggestions={plan.suggestions} />
-              {renderBudgets(budgetProgress.filter(({ category }) => category !== config.childCategory && !savedAssignments.has(category)))}
-              {(plan.unassigned > 0 || plan.previousUnassigned > 0) && (
-                <p className="text-sm text-slate-600">
-                  Chi chưa gán hũ · Tháng này {utils.formatVND(plan.unassigned)} · Tháng trước {utils.formatVND(plan.previousUnassigned)}
-                </p>
-              )}
-            </>
           )}
+
         </>
       )}
     </section>

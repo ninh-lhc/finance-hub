@@ -7,6 +7,7 @@ import {
   unpaidFundOffers,
   monthlyFundRepaymentOffers,
   outstandingFundLoans,
+  previewFundMovement,
   buildFinanceContext,
   unpaidTransferDebt,
 } from './salaryPicture.js';
@@ -15,6 +16,30 @@ const tx = (partial) => ({ amount: 0, goalId: '', goalDelta: 0, ...partial });
 
 describe('buildSalaryPicture', () => {
   const goals = [{ id: 'emergency', name: 'Quỹ khẩn cấp' }];
+  it('keeps the original balance across withdrawals, partial payments and a new year', () => {
+    const fund = { ...goals[0], amount: 5_000_000, target: 20_000_000 };
+    const history = [{ period: '2026-12', transactions: [] }, { period: '2027-01', transactions: [] }];
+    const loans = () => outstandingFundLoans({ history, goals: [fund], repayments: [], through: '2027-01-31' });
+    const move = (index, delta, expected, baseline = 5_000_000) => {
+      const next = previewFundMovement(fund, loans(), delta);
+      expect(next).toMatchObject({ baseline, remaining: expected });
+      fund.amount = next.balance;
+      const period = history[index];
+      period.transactions.unshift({
+        date: period.period + '-05', createdAt: String(period.transactions.length),
+        type: delta < 0 ? 'EXPENSE' : 'INCOME', category: delta < 0 ? 'Chuyển khoản đi' : 'Chuyển khoản đến',
+        goalId: fund.id, goalDelta: delta, amount: Math.abs(delta),
+      });
+      expect(loans().reduce((total, loan) => total + loan.amount, 0)).toBe(expected);
+    };
+    move(0, -2_000_000, 2_000_000);
+    move(0, 500_000, 1_500_000);
+    move(1, -300_000, 1_800_000);
+    move(1, 800_000, 1_000_000);
+    move(1, 1_000_000, 0);
+    move(1, 200_000, 0);
+    move(1, -100_000, 100_000, 5_200_000);
+  });
 
   it('recognizes an emergency fund by name', () => {
     expect(isEmergencyGoal({ name: 'Quỹ khẩn cấp' })).toBe(true);
@@ -60,13 +85,13 @@ describe('buildSalaryPicture', () => {
         tx({ type: 'EXPENSE', category: 'Ăn uống', amount: 300_000, goalId: 'save', goalDelta: -300_000 }),
       ],
     });
-    expect(picture.expense).toBe(300_000);
+    expect(picture.expense).toBe(1_500_000);
     expect(picture.fundBorrow).toBe(1_200_000);
     expect(picture.helpedFromFund).toBe(500_000);
     expect(picture.fundBorrowByGoal).toEqual({ emergency: 1_200_000 });
   });
 
-  it('reduces the surplus by a confirmed fund repayment without treating it as spending', () => {
+  it('keeps internal repayments out of spending and surplus', () => {
     const picture = buildSalaryPicture({
       repaid: 1_200_000,
       transactions: [
@@ -75,7 +100,7 @@ describe('buildSalaryPicture', () => {
       ],
     });
     expect(picture.expense).toBe(1_000_000);
-    expect(picture.surplus).toBe(9_700_000 - 1_000_000 - 1_200_000);
+    expect(picture.surplus).toBe(9_700_000 - 1_000_000);
   });
 
   it('offers only the part of last month that has not been repaid', () => {
@@ -159,10 +184,9 @@ describe('buildSalaryPicture', () => {
       ],
     });
     expect(picture.fundBorrow).toBe(1_500_000);
-    expect(picture.expense).toBe(100_000);
+    expect(picture.expense).toBe(1_452_254);
     expect(picture.commission).toBe(0);
     expect(picture.income).toBe(0);
-    expect(picture.fundedSpendByCategory).toEqual({ 'Mua sắm': 1_352_254 });
     expect(picture.fundBorrowByGoal).toEqual({});
   });
 
@@ -289,7 +313,7 @@ describe('buildSalaryPicture', () => {
     expect(picture.income).toBe(9_700_000);
     expect(picture.expense).toBe(0);
     expect(picture.repaid).toBe(1_500_000);
-    expect(picture.surplus).toBe(9_700_000 - 1_500_000);
+    expect(picture.surplus).toBe(9_700_000);
   });
 
   it('clears the carried fund transfer once the money returns', () => {
@@ -303,7 +327,7 @@ describe('buildSalaryPicture', () => {
     expect(unpaidTransferDebt({ pastTransactions: past, laterTransactions: returned, goals, year: 2026, month: 11 })).toBe(0);
   });
 
-  it('lists the chi hộ lines and the fund transfer that paid for later spending', () => {
+  it('lists the fund transfer but does not trace later purchases', () => {
     const goals = [{ id: 'emergency', name: 'Quỹ khẩn cấp' }];
     const shopee = tx({ id: 'shop', type: 'EXPENSE', category: 'Mua sắm', amount: 1_352_254, wallet: 'Agribank', date: '2026-11-12', note: 'Shopee' });
     const flow = listFlowItems([
@@ -316,9 +340,8 @@ describe('buildSalaryPicture', () => {
     expect(flow.helped.map((item) => item.amount)).toEqual([3_342_750]);
     expect(flow.reimbursements.map((item) => item.amount)).toEqual([4_300_000]);
     expect(flow.transfers[0].toWallet).toBe('Agribank');
-    expect(flow.spends.map((item) => item.amount)).toEqual([1_352_254]);
-    expect(flow.spent).toBe(1_352_254);
-    expect(flow.remainder).toBe(1_500_000 - 1_352_254);
+    expect(flow.spends).toEqual([]);
+    expect(flow.spent).toBe(0);
   });
 
   it('writes the glance lines', () => {

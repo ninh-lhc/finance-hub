@@ -21,9 +21,9 @@ it('uses personal spending for the total, monthly chart, and category rows', () 
     { type: 'EXPENSE', amount: 30, date: '2026-11-11', category: 'Mua sắm' },
   ];
   const report = buildMonthComparison({ goals, currentTransactions, selectedYear: 2026, selectedMonth: 10 });
-  expect(report.expense).toBe(30);
-  expect(report.monthlyExpenses[10]).toBe(30);
-  expect(report.categories[0]).toMatchObject({ name: 'Mua sắm', current: 30, yearAverage: 30 });
+  expect(report.expense).toBe(130);
+  expect(report.monthlyExpenses[10]).toBe(130);
+  expect(report.categories[0]).toMatchObject({ name: 'Mua sắm', current: 130, yearAverage: 130 });
 });
 
 describe('previousPeriod', () => {

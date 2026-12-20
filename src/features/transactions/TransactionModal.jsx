@@ -3,6 +3,7 @@ import { isSalary } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
+import { isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
 
 function GoalSelect({ label, emptyLabel, goals, value, onChange, hint, hintTone }) {
   if (!goals.length) return null;
@@ -51,6 +52,7 @@ export default function TransactionModal(props) {
     isSavingTransaction,
     goals,
     walletBalances,
+    currentLoans,
   } = props;
 
   const chargedWallet = formData.type === 'INCOME'
@@ -75,6 +77,10 @@ export default function TransactionModal(props) {
     : goalActionHint(expenseGoals, expenseGoalId, formData.amount, 'decrease', previousLink);
   const sourceHint = goalActionHint(sourceGoals, fromGoalId, formData.amount, 'decrease', null);
   const destinationHint = goalActionHint(destinationGoals, toGoalId, formData.amount, 'increase', null);
+  const fund = goals.find((goal) => isEmergencyGoal(goal) && (goal.id === fromGoalId || goal.id === toGoalId));
+  const movement = fund && currentLoans && (!formData.date || formData.date === utils.getLocalYMD()) && Number(formData.amount) > 0
+    ? previewFundMovement(fund, currentLoans, Number(formData.amount) * (fund.id === fromGoalId ? -1 : 1))
+    : null;
   const goalBlocked = expenseHint?.tone === 'block' || sourceHint?.tone === 'block';
 
   const switchType = (type, category) => {
@@ -114,10 +120,6 @@ export default function TransactionModal(props) {
                 <input type="month" className="min-w-0 rounded-xl bg-[#F4F7FE] p-2" value={formData.salaryPeriod || ''}
                   onChange={(event) => setFormData({ ...formData, salaryPeriod: event.target.value })} />
               </label>
-              <label className="grid gap-1 text-xs">Dành cho 6 hũ tháng
-                <input type="month" className="min-w-0 rounded-xl bg-[#F4F7FE] p-2" value={formData.salaryBudgetMonth || ''}
-                  onChange={(event) => setFormData({ ...formData, salaryBudgetMonth: event.target.value })} />
-              </label>
               <p className="text-xs text-slate-600 sm:col-span-2">Để trống để dùng tháng tiền về. Nếu nhận gộp, ghi từng phần với cùng ngày nhận.</p>
             </div>
           )}
@@ -130,7 +132,7 @@ export default function TransactionModal(props) {
 
           <div className="space-y-1.5">
             <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Nội dung</label>
-            <input type="text" className="w-full p-4 bg-[#F4F7FE] rounded-2xl font-black text-xs text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20" placeholder="Mua sắm, ăn sáng..." value={formData.note || ''} onChange={e => setFormData({...formData, note: e.target.value})} />
+            <input type="text" className="w-full p-4 bg-[#F4F7FE] rounded-2xl font-black text-xs text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20" placeholder={formData.type === 'TRANSFER' ? 'Mượn quỹ, trả quỹ, chuyển ví…' : 'Mua sắm, ăn sáng...'} value={formData.note || ''} onChange={e => setFormData({...formData, note: e.target.value})} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -197,7 +199,7 @@ export default function TransactionModal(props) {
             goals={sourceGoals}
             value={fromGoalId}
             onChange={(e) => setFormData({ ...formData, fromGoalId: e.target.value })}
-            hint={sourceHint?.text}
+            hint={movement && fund.id === fromGoalId && movement.balance >= 0 ? null : sourceHint?.text}
             hintTone={sourceHint?.tone}
           />
           <GoalSelect
@@ -206,9 +208,18 @@ export default function TransactionModal(props) {
             goals={destinationGoals}
             value={toGoalId}
             onChange={(e) => setFormData({ ...formData, toGoalId: e.target.value })}
-            hint={destinationHint?.text}
+            hint={movement && fund.id === toGoalId ? null : destinationHint?.text}
             hintTone={destinationHint?.tone}
           />
+          {movement && movement.balance >= 0 && (
+            <div role="status" className="rounded-xl bg-indigo-50 p-3 text-sm text-slate-700 tabular-nums">
+              <p>Quỹ sau khi chuyển <strong>{utils.formatVND(movement.balance)}</strong></p>
+              <p className="mt-1 font-bold text-[#4318FF]">
+                {movement.remaining > 0 ? `Còn nợ ${utils.formatVND(movement.remaining)}`
+                  : movement.owed > 0 ? 'Đã trả đủ quỹ' : 'Không còn nợ quỹ'}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Thời gian</label>

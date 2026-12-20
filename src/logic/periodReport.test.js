@@ -94,9 +94,9 @@ describe('buildPeriodReport', () => {
     const report = buildPeriodReport({
       transactions: [spend], history, goals: [goal], repayments, wallet: 'B', from: '2026-11-15', to: '2026-11-30',
     });
-    expect(report).toMatchObject({ expense: 50, surplus: -50, topExpenses: [{ id: 'spend', amount: 50 }] });
-    expect(report.monthly[0]).toMatchObject({ expense: 50, surplus: -50 });
-    expect(report.drilldown.wallet.B[0].amount).toBe(50);
+    expect(report).toMatchObject({ expense: 150, surplus: -150, topExpenses: [{ id: 'spend', amount: 150 }] });
+    expect(report.monthly[0]).toMatchObject({ expense: 150, surplus: -150 });
+    expect(report.drilldown.wallet.B[0].amount).toBe(150);
   });
 
   it('does not fund personal spending with money already returned to the emergency fund', () => {
@@ -110,7 +110,7 @@ describe('buildPeriodReport', () => {
     ];
     const report = buildPeriodReport({ transactions: rows, goals: [goal], from: '2026-10-01', to: '2026-10-31' });
     expect(report.expense).toBe(100);
-    expect(report.flow.remainder).toBe(0);
+    expect(report.picture.repaid).toBe(100);
   });
 
   it('uses the end of the report period to account for a receipt in another wallet', () => {
@@ -123,7 +123,7 @@ describe('buildPeriodReport', () => {
     expect(buildPeriodReport({ ...options, to: '2026-10-03' }).picture.unreimbursed).toBe(0);
   });
 
-  it('follows borrowed cash through a second wallet and shows its balance across report boundaries', () => {
+  it('counts purchases normally after a second wallet transfer', () => {
     const goals = [{ id: 'e', name: 'Quỹ khẩn cấp', wallet: 'A' }];
     const rows = [
       { id: '1', type: 'EXPENSE', category: 'Chuyển khoản đi', date: '2026-10-30', amount: 100, wallet: 'A', transferId: 'borrow', goalId: 'e', goalDelta: -100 },
@@ -133,7 +133,7 @@ describe('buildPeriodReport', () => {
       { id: '5', type: 'EXPENSE', category: 'Mua sắm', date: '2026-11-02', amount: 60, wallet: 'C' },
     ];
     const options = { transactions: rows, goals, from: '2026-11-01', to: '2026-11-30' };
-    expect(buildPeriodReport({ ...options, wallet: 'C' })).toMatchObject({ expense: 0, flow: { spent: 60, remainder: 40 } });
-    expect(buildPeriodReport({ ...options, wallet: 'B' }).flow.remainder).toBe(0);
+    expect(buildPeriodReport({ ...options, wallet: 'C' })).toMatchObject({ expense: 60, flow: { spent: 0 } });
+    expect(buildPeriodReport({ ...options, wallet: 'B' }).expense).toBe(0);
   });
 });

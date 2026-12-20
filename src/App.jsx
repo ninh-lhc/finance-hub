@@ -58,9 +58,8 @@ import {
   deleteBudgetFromFirestore,
   deleteGoalFromFirestore,
   lockFundRepayment,
-  lockMonthlyFundRepayment,
 } from './services/finance/planningService.js';
-import { buildFinanceContext, isEmergencyGoal, monthlyFundRepaymentOffers, outstandingFundLoans, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
+import { buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
 import { getTransactionMonthCollectionNames, isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
@@ -100,17 +99,6 @@ function goalSaveError(result) {
 // ==========================================
 // MAIN APP COMPONENT
 // ==========================================
-function repaymentPlan(offers, cap) {
-  let remaining = Number(cap || 0);
-  return offers
-    .map((offer) => {
-      const amount = Math.min(offer.amount, remaining);
-      remaining -= amount;
-      return amount > 0 ? { ...offer, amount } : null;
-    })
-    .filter(Boolean);
-}
-
 async function readTransactionHistory(getCollectionRef, throughMonth) {
   return Promise.all(getTransactionMonthCollectionNames(new Date().getFullYear())
     .map((name) => ({ name, period: name.slice('transactions_'.length).replace('_', '-') }))
@@ -126,38 +114,6 @@ async function offerFundAdjustment({ payload, goals, fundRepayments, reimburseme
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7)) - 1;
   if (!year || month < 0) return;
-
-  if (payload.category === 'Lương') {
-    if (!goals.some(isEmergencyGoal)) return;
-    const repaymentSnapshot = await getDocs(getCollectionRef('fundRepayments'));
-    const repayments = repaymentSnapshot.docs.map((item) => item.data());
-    const payMonth = date.slice(0, 7);
-    if (repayments.some((item) => item.kind === 'borrow' && item.payDate?.slice(0, 7) === payMonth)) return;
-    const repaymentVersion = repaymentSnapshot.docs.find((item) => item.id === 'borrow_state')?.data().latestPayment;
-    const history = await readTransactionHistory(getCollectionRef);
-    const offers = monthlyFundRepaymentOffers({ history, goals, repayments, payDate: date });
-    const outstanding = offers.reduce((sum, item) => sum + item.amount, 0);
-    const maximum = Math.floor(Math.min(outstanding, Number(payload.amount)));
-    if (maximum < 1) return;
-
-    const suggested = Math.min(maximum, Math.max(1, Math.floor(Number(payload.amount) * 0.1)));
-    const destinationWallets = [...new Set(offers.map((offer) => goals.find((goal) => goal.id === offer.goalId)?.wallet).filter((wallet) => wallet && wallet !== payload.wallet))];
-    const transferMessage = destinationWallets.length ? ` Nếu hoàn vào quỹ ở ví khác, tiền sẽ chuyển từ ${payload.wallet} sang ví quỹ (${destinationWallets.join(', ')}).` : '';
-    let message = `Còn nợ quỹ khẩn cấp ${utils.formatVND(outstanding)}. Nhập số tiền muốn hoàn tháng này (tối đa ${utils.formatVND(maximum)}, chỉ nhập chữ số).${transferMessage}`;
-    for (;;) {
-      const input = window.prompt(message, String(suggested))?.trim();
-      if (!input) return;
-      const amount = Number(input);
-      if (/^\d+$/.test(input) && Number.isSafeInteger(amount) && amount >= 1 && amount <= maximum) {
-        await lockMonthlyFundRepayment({
-          getCollectionRef, getDocRef, repaymentVersion,
-          plan: repaymentPlan(offers, amount), payDate: date, sourceWallet: payload.wallet,
-        });
-        return;
-      }
-      message = `Số tiền hoàn quỹ phải từ 1 đến ${utils.formatVND(maximum)} và chỉ gồm chữ số.`;
-    }
-  }
 
   if (payload.category !== 'Thu nợ/Hoàn ứng' || !goals.some(isEmergencyGoal)) return;
   const history = await readTransactionHistory(getCollectionRef, date.slice(0, 7));
@@ -384,20 +340,10 @@ export default function App() {
   const financeContext = useMemo(() => history
     ? buildFinanceContext(history.flatMap((entry) => entry.transactions), goals, reimbursementLinks)
     : undefined, [history, goals, reimbursementLinks]);
-  const sixJarPlan = useMemo(() => {
-    if (!sixJars || !history || !transactionsReady) return null;
-    return buildJarHistory({
-      settings: sixJars,
-      transactions,
-      history,
-      goals,
-      context: financeContext,
-      repayments: fundRepayments,
-      budgets,
-      year: selectedYear,
-      month: selectedMonth,
-    });
-  }, [sixJars, history, transactionsReady, transactions, goals, financeContext, fundRepayments, selectedYear, selectedMonth, budgets]);
+  const todayKey = utils.getLocalYMD();
+  const currentLoans = useMemo(() => history && outstandingFundLoans({
+    history, goals, repayments: fundRepayments, through: todayKey,
+  }), [history, goals, fundRepayments, todayKey]);
   const outstandingBorrow = useMemo(() => {
     if (!history) return undefined;
     const period = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
@@ -436,6 +382,14 @@ export default function App() {
       }),
     [transactions, annualTransactions, previousBoundaryTransactions, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, budgets, fundRepayments, outstandingBorrow, financeContext],
   );
+  const sixJarPlan = useMemo(() => {
+    if (!sixJars || !history || !transactionsReady) return null;
+    return buildJarHistory({
+      settings: sixJars, transactions, history, goals, repayments: fundRepayments,
+      wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount,
+      year: selectedYear, month: selectedMonth,
+    });
+  }, [wallets, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, selectedYear, selectedMonth]);
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
@@ -697,7 +651,17 @@ export default function App() {
                 transferGoalIn,
               });
               handleCloseModal();
-              showToast('Đã luân chuyển tiền thành công!', 'success');
+              const fund = goals.find((goal) => isEmergencyGoal(goal)
+                && [transferGoalOut.goalId, transferGoalIn.goalId].includes(goal.id));
+              let message = 'Đã luân chuyển tiền thành công!';
+              if (fund && currentLoans && payload.date === todayKey) {
+                const delta = fund.id === transferGoalOut.goalId ? -payload.amount : payload.amount;
+                const { remaining, owed } = previewFundMovement(fund, currentLoans, delta);
+                message = remaining > 0
+                  ? fund.name + ' · Còn nợ ' + utils.formatVND(remaining)
+                  : fund.name + (owed > 0 ? ' · Đã trả đủ' : ' · Đã cập nhật số dư');
+              }
+              showToast(message, 'success');
               setAnnualRefreshTick(v => v + 1); 
               return;
           }
@@ -1186,7 +1150,7 @@ export default function App() {
               generateDashboardAdvice={generateDashboardAdvice}
               monthComparison={monthComparison}
               comparisonReady={comparisonReady}
-              combinedBudgetReady={sixJarPlan?.ready}
+              combinedBudgetReady={Boolean(sixJarPlan)}
               sixJarsPanel={user ? (
                 <SixJarsPanel
                   key={syncCode || user.uid}
@@ -1370,6 +1334,7 @@ export default function App() {
       {/* --- GIAO DIỆN NHẬP GIAO DỊCH (MODAL) --- */}
       {showModal && (
             <TransactionModal
+              currentLoans={currentLoans}
               editingTxId={editingTxId}
               formData={formData}
               setFormData={setFormData}

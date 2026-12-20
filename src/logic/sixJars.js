@@ -1,5 +1,7 @@
+import { isSalary } from './salaryPeriods.js';
+import { readGoalBalanceLink } from './goalMovement.js';
+import { getTransactionBalanceImpact } from './transactionBalance.js';
 import { buildSalaryPicture, isSalaryExpense, repaymentTotal } from './salaryPicture.js';
-import { salaryForMonth } from './salaryPeriods.js';
 
 export const SIX_JARS = [
   { id: 'needs', label: 'Sinh hoạt', weight: 55, ideas: ['Ăn uống', 'Di chuyển', 'Hóa đơn', 'Khám bệnh', 'Thuốc men', 'Đồ dùng gia đình'] },
@@ -79,11 +81,11 @@ export function suggestJarSettings(categories) {
   };
 }
 
-function jarSpending(transactions, goals, context, assignments, childCategory) {
+function jarSpending(transactions, goals, assignments, childCategory) {
   const totals = new Map();
   for (const row of transactions) {
     if (row.category === childCategory || !isSalaryExpense(row, goals)) continue;
-    const amount = Math.max(0, Number(row.amount || 0) - (context?.funded(row) || 0));
+    const amount = Math.max(0, Number(row.amount || 0));
     const jar = assignments.get(row.category) || '';
     totals.set(jar, (totals.get(jar) || 0) + amount);
   }
@@ -116,48 +118,67 @@ function balanceJars(jars) {
   return transfers;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, context, repayments, year, month, budgets = [], salaryForBudget }) {
-  const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
-  let salary = 0;
-  let childPaid = 0;
-  let childFunded = 0;
-  for (const row of transactions) {
-    if (row.type === 'INCOME' && row.category === 'Lương') salary += Number(row.amount || 0);
-    if (row.type === 'EXPENSE' && row.category === settings.childCategory) {
-      const amount = Number(row.amount || 0);
-      childPaid += amount;
-      childFunded += isSalaryExpense(row, goals) ? Math.min(amount, context?.funded(row) || 0) : amount;
-    }
-  }
-  salary = salaryForBudget ?? salary;
+function splitBalance(amount) {
+  const parts = SIX_JARS.map(({ weight }) => ({ value: Math.floor(amount * weight / 100), fraction: (amount * weight) % 100 }));
+  const extra = amount - parts.reduce((sum, part) => sum + part.value, 0);
+  for (const part of [...parts].sort((a, b) => b.fraction - a.fraction).slice(0, extra)) part.value++;
+  return parts.map((part) => part.value);
+}
 
-  const repaid = buildSalaryPicture({
-    transactions, goals, repaid: repaymentTotal(repayments, { year, month }),
-  }).repaid;
-  const childBudget = budgets.find(({ category, amount }) => category === settings.childCategory && Number(amount) > 0);
-  const childTarget = childBudget ? Number(childBudget.amount) : settings.childTarget;
-  const ready = salary > 0;
-  const childDeduction = childPaid - childFunded;
-  const actual = jarSpending(transactions, goals, context, assignments, settings.childCategory);
+// Reverse only recorded movements. A balance edit is not a new income.
+function cashFlow(rows, wallets, goals) {
+  const active = wallets && new Set(wallets);
+  const funds = new Map((goals || []).filter(g => !active || active.has(g.wallet)).map(g => [g.id, g]));
+  const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0 };
+  for (const row of rows) {
+    const goal = funds.get(row.goalId);
+    const delta = goal ? readGoalBalanceLink(row, goal).goalDelta : 0;
+    flow.locked += delta;
+    flow.released += Math.max(0, -delta);
+    flow.deposited += Math.max(0, delta);
+    const impact = getTransactionBalanceImpact(row);
+    const value = active ? [...impact].reduce((sum, [name, n]) => active.has(name) ? sum + n : sum, 0)
+      : Number(row.amount || 0) * (row.type === 'INCOME' ? 1 : -1);
+    flow.net += value;
+    if (row.transferId || ['Chuyển khoản đi', 'Chuyển khoản đến'].includes(row.category)) flow.transfers += value;
+    else if (isSalary(row) && value > 0) {
+      flow.salary += value;
+      if (!flow.payday || row.date < flow.payday) flow.payday = row.date;
+    } else if (value > 0) flow.receipts.push(row);
+    else flow.paid -= value;
+  }
+  return flow;
+}
+
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, locked = 0 }) {
+  const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
+  const childPaid = transactions.reduce((sum, row) => row.type === 'EXPENSE' && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
+  const repaid = buildSalaryPicture({ transactions, goals, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
+  const actual = jarSpending(transactions, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
-  const net = Math.floor(salary - childDeduction - repaid - unassigned);
-  const available = Math.max(0, net);
-  const previous = jarSpending(previousTransactions, goals, context, assignments, settings.childCategory);
+  const flow = cashFlow(transactions, wallets, goals);
+  const ready = flow.salary > 0;
+  const available = walletTotal - locked;
+  flow.opening = available - flow.net + flow.locked;
+  flow.receipts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const spent = SIX_JARS.reduce((sum, { id }) => sum + (actual.get(id) || 0), 0);
+  flow.outside = flow.paid - spent;
+  const pool = ready ? Math.max(0, available + spent) : 0;
+  const limits = splitBalance(pool);
+  const previous = jarSpending(previousTransactions, goals, assignments, settings.childCategory);
   const mappedPrevious = SIX_JARS.reduce((sum, { id }) => sum + (previous.get(id) || 0), 0);
-  const jars = SIX_JARS.map(({ id, label, weight }) => {
-    const lastSpent = previous.get(id) || 0;
-    const exact = available * weight / 100;
-    return { id, label, lastSpent, spent: actual.get(id) || 0, limit: Math.floor(exact), fraction: exact % 1 };
-  });
-  const remainder = available - jars.reduce((sum, jar) => sum + jar.limit, 0);
-  const roundingOrder = [...jars].sort((left, right) => right.fraction - left.fraction);
-  for (const jar of roundingOrder.slice(0, remainder)) jar.limit += 1;
-  const transfers = balanceJars(jars);
+  const jars = SIX_JARS.map(({ id, label, weight }, i) => ({
+    id, label, weight, lastSpent: previous.get(id) || 0,
+    spent: actual.get(id) || 0, limit: limits[i],
+  }));
+  const transfers = ready ? balanceJars(jars) : [];
+  for (const jar of jars) {
+    if (!ready) Object.assign(jar, { allocation: 0, remaining: 0, shortfall: 0 });
+    jar.share = jar.remaining;
+  }
 
   return {
-    salary, childPaid, childFunded, childTarget, childDeduction,
-    repaid, ready, available, mappedPrevious,
-    unassigned, transfers, uncovered: Math.max(0, -net),
+    flow, ready, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
     previousUnassigned: previous.get('') || 0,
     jars,
   };
@@ -170,18 +191,21 @@ function periodKey(year, month) {
 
 export function buildJarHistory({ history, ...options }) {
   const { year, month } = options;
-  const current = periodKey(year, month);
-  const rows = history.flatMap((entry) => entry.transactions);
   const byMonth = new Map(history.map((entry) => [entry.period, entry.transactions]));
-  const salary = (key) => salaryForMonth(rows, key, 'salaryBudgetMonth');
   const previous = periodKey(year, month - 1);
+  const current = periodKey(year, month);
+  const rows = history.filter(entry => entry.period > current).flatMap(entry => entry.transactions);
+  const later = cashFlow(rows, options.wallets, options.goals);
   const plan = buildSixJarPlan({
-    ...options, salaryForBudget: salary(current), previousTransactions: byMonth.get(previous),
+    ...options, walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
+    previousTransactions: byMonth.get(previous),
   });
-  // History is for suggestions only. No prior balance or salary funds this month.
+  const prior = cashFlow(history.filter(entry => entry.period < current).flatMap(entry => entry.transactions), options.wallets, options.goals);
+  plan.difference = plan.walletTotal - prior.net - plan.flow.net;
+  // Previous spending affects suggestions only.
   const assignments = new Map(options.settings.categoryJars);
   const recent = [1, 2, 3].map((offset) => byMonth.get(periodKey(year, month - offset)))
-    .filter(Boolean).map((transactions) => jarSpending(transactions, options.goals, options.context,
+    .filter(Boolean).map((transactions) => jarSpending(transactions, options.goals,
       assignments, options.settings.childCategory));
   const totals = SIX_JARS.map(({ id }) => recent.reduce((sum, item) => sum + (item.get(id) || 0), 0));
   const total = totals.reduce((sum, amount) => sum + amount, 0);

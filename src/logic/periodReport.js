@@ -3,7 +3,7 @@ import {
   isCountedExpense,
   isCountedIncome,
 } from './monthComparison.js';
-import { buildFinanceContext, buildSalaryPicture, isSalaryExpense, listFlowItems, outstandingFundLoans, repaymentTotal, subtractFundedSpend } from './salaryPicture.js';
+import { buildFinanceContext, buildSalaryPicture, isSalaryExpense, listFlowItems, outstandingFundLoans, repaymentTotal } from './salaryPicture.js';
 
 const TREND_LIMIT = 6;
 const TOP_EXPENSE_LIMIT = 10;
@@ -136,40 +136,38 @@ export function buildPeriodReport({
       income: monthSummary.income,
       expense: monthSummary.expense,
       surplus: monthSummary.surplus,
-      fundedSpendByCategory: monthSummary.fundedSpendByCategory,
     };
   });
   const monthCount = Math.max(months.length, 1);
   const dayCount = inclusiveDayCount(range.from, range.to);
-  const flow = listFlowItems(period, goals, context, { through: range.to, wallet });
+  const flow = listFlowItems(period, goals, context);
   const personalExpenses = period.filter((transaction) => isSalaryExpense(transaction, goals));
   const personalIncome = period.filter((transaction) => isCountedIncome(transaction) && transaction.category !== 'Thu nợ/Hoàn ứng');
   const expenseCategories = shareRows(
-    subtractFundedSpend(expenseByCategory(personalExpenses), summary.fundedSpendByCategory),
+    expenseByCategory(personalExpenses),
     summary.expense,
   );
   const incomeTotals = totalsBy(personalIncome, () => true, (transaction) => transaction.category || 'Khác');
   if (summary.commission > 0) incomeTotals['Hoa hồng'] = (incomeTotals['Hoa hồng'] || 0) + summary.commission;
   const incomeCategories = shareRows(incomeTotals, summary.income);
   const walletExpenses = shareRows(
-    subtractFundedSpend(totalsBy(personalExpenses, () => true, transactionWallet), summary.fundedSpendByWallet),
+    totalsBy(personalExpenses, () => true, transactionWallet),
     summary.expense,
   );
   const trendNames = expenseCategories.slice(0, TREND_LIMIT).map((item) => item.name);
   const trends = trendNames.map((name) => ({
     name,
     points: months.map((key) => {
-      const funded = monthly.find((item) => item.key === key)?.fundedSpendByCategory?.[name] || 0;
       const raw = period
         .filter((transaction) => isSalaryExpense(transaction, goals)
           && String(transaction.date || '').startsWith(key)
           && (transaction.category || 'Khác') === name)
         .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-      return Math.max(0, raw - funded);
+      return raw;
     }),
   }));
   const expenseRows = personalExpenses.flatMap((transaction) => {
-    const amount = Number(transaction.amount || 0) - context.funded(transaction);
+    const amount = Number(transaction.amount || 0);
     return amount > 0 ? [drillRow(transaction, amount)] : [];
   });
   const incomeRows = personalIncome.map((transaction) => drillRow(transaction, transaction.amount));

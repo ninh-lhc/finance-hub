@@ -58,78 +58,12 @@ function coverFundTransfers(transactions, goals) {
     };
   });
   const repayments = (transactions || []).filter((transaction) => isFundTransferIn(transaction, goals));
-  const buckets = transfers.map((item) => ({
-    wallet: item.toWallet,
-    date: item.date,
-    createdAt: item.transaction.createdAt,
-    goalId: item.transaction.goalId,
-    remaining: item.amount,
-  })).filter((bucket) => bucket.wallet && bucket.remaining > 0)
-    .sort((left, right) => left.date.localeCompare(right.date) || left.wallet.localeCompare(right.wallet, 'vi'));
-
-  const byCategory = {};
-  const byWallet = {};
-  const spends = [];
-  let excluded = 0;
-  (transactions || [])
-    .flatMap((transaction) => {
-      const incoming = transaction.category === 'Chuyển khoản đi' && transaction.transferId
-        ? incomingByTransfer.get(transaction.transferId)
-        : null;
-      const returnGoal = isFundTransferIn(incoming, goals) ? incoming.goalId : '';
-      const relayWallet = !returnGoal && !isFundTransferOut(transaction, goals) ? incoming?.wallet : '';
-      return returnGoal || relayWallet || isSalaryExpense(transaction, goals)
-        ? [{ transaction, returnGoal, relayWallet }] : [];
-    })
-    .sort((left, right) => String(left.transaction.date || '').localeCompare(String(right.transaction.date || ''))
-      || (left.transaction.createdAt || (left.returnGoal || left.relayWallet ? '' : '~'))
-        .localeCompare(right.transaction.createdAt || (right.returnGoal || right.relayWallet ? '' : '~'))
-      || Number(Boolean(right.returnGoal || right.relayWallet)) - Number(Boolean(left.returnGoal || left.relayWallet)))
-    .forEach(({ transaction, returnGoal, relayWallet }) => {
-      let left = Number(transaction.amount || 0);
-      const wallet = transaction.linkedWallet || transaction.wallet;
-      buckets.forEach((bucket) => {
-        if (left <= 0 || bucket.remaining <= 0) return;
-        if (bucket.wallet !== wallet) return;
-        if (String(transaction.date || '') < bucket.date) return;
-        if (transaction.date === bucket.date && transaction.createdAt && bucket.createdAt
-          && transaction.createdAt < bucket.createdAt) return;
-        if (returnGoal && returnGoal !== bucket.goalId) return;
-        const take = Math.min(left, bucket.remaining);
-        bucket.remaining -= take;
-        left -= take;
-        if (returnGoal) return;
-        if (relayWallet) {
-          buckets.push({
-            ...bucket, wallet: relayWallet, date: transaction.date,
-            createdAt: transaction.createdAt, remaining: take,
-          });
-          return;
-        }
-        excluded += take;
-        spends.push({ transaction, amount: take });
-        const category = transaction.category || 'Khác';
-        byCategory[category] = (byCategory[category] || 0) + take;
-        byWallet[wallet] = (byWallet[wallet] || 0) + take;
-      });
-    });
-
   const borrowedByGoal = {};
   outs.forEach((out) => {
     borrowedByGoal[out.goalId] = (borrowedByGoal[out.goalId] || 0) + Number(out.amount || 0);
   });
   const borrowed = Object.values(borrowedByGoal).reduce((sum, amount) => sum + amount, 0);
-  return { excluded, byCategory, byWallet, borrowedByGoal, borrowed, transferRepaid, transfers, spends, repayments, buckets };
-}
-
-export function subtractFundedSpend(totals, funded) {
-  const next = { ...(totals || {}) };
-  Object.entries(funded || {}).forEach(([name, amount]) => {
-    const left = (next[name] || 0) - Number(amount || 0);
-    if (left > 0) next[name] = left;
-    else delete next[name];
-  });
-  return next;
+  return { borrowed, transferRepaid, transfers, repayments };
 }
 
 export function transactionKey(transaction) {
@@ -159,10 +93,8 @@ export function unpaidTransferDebt({ pastTransactions = [], laterTransactions = 
   return Math.max(0, borrowed - repaid);
 }
 
-export function isSalaryExpense(transaction, goals) {
-  return isCountedExpense(transaction)
-    && transaction.category !== PASS_THROUGH_EXPENSE
-    && !isFundBorrow(transaction, goals);
+export function isSalaryExpense(transaction) {
+  return isCountedExpense(transaction) && transaction.category !== PASS_THROUGH_EXPENSE;
 }
 
 export function repaymentTotal(repayments, { year, month, from, to } = {}) {
@@ -209,27 +141,11 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
     if (fromFund) {
       fundBorrow += amount;
       fundBorrowByGoal[transaction.goalId] = (fundBorrowByGoal[transaction.goalId] || 0) + amount;
-      return;
     }
     personalExpense += amount;
   });
 
   const coverage = coverFundTransfers(transactions, goals);
-  if (context) {
-    coverage.excluded = 0;
-    coverage.byCategory = {};
-    coverage.byWallet = {};
-    for (const transaction of transactions) {
-      const funded = context.funded(transaction);
-      if (!funded) continue;
-      const category = transaction.category || 'Khác';
-      const wallet = transaction.linkedWallet || transaction.wallet;
-      coverage.excluded += funded;
-      coverage.byCategory[category] = (coverage.byCategory[category] || 0) + funded;
-      coverage.byWallet[wallet] = (coverage.byWallet[wallet] || 0) + funded;
-    }
-  }
-  personalExpense = Math.max(0, personalExpense - coverage.excluded);
   fundBorrow += coverage.borrowed;
 
   let matched = Math.min(helped, reimbursement);
@@ -245,7 +161,7 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
   return {
     income,
     expense,
-    surplus: income - expense - repayment,
+    surplus: income - expense,
     commission,
     unreimbursed,
     matched,
@@ -256,18 +172,11 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
     helpedFromFund,
     fundBorrowByGoal,
     helpedFromFundByGoal,
-    fundedSpendByCategory: coverage.byCategory,
-    fundedSpendByWallet: coverage.byWallet,
     repaid: repayment,
   };
 }
 
 export function buildFinanceContext(transactions, goals, reimbursementLinks = []) {
-  const funded = new Map();
-  for (const item of coverFundTransfers(transactions, goals).spends) {
-    const key = transactionKey(item.transaction);
-    funded.set(key, (funded.get(key) || 0) + item.amount);
-  }
   const open = [];
   const receipts = new Map();
   const choices = new Map();
@@ -309,13 +218,6 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
   const expenses = new Map(open.map((item) => [transactionKey(item.transaction), item]));
 
   return {
-    funded: (transaction) => funded.get(transactionKey(transaction)) || 0,
-    fundRemaining(through, wallet) {
-      const scope = transactions.filter((transaction) => transaction.date <= through);
-      return coverFundTransfers(scope, goals).buckets.reduce((sum, bucket) => (
-        !wallet || wallet === 'ALL' || bucket.wallet === wallet ? sum + bucket.remaining : sum
-      ), 0);
-    },
     receipt: (transaction) => receipts.get(transactionKey(transaction)),
     candidates: (receipt) => choices.get(transactionKey(receipt)) || [],
     linkedExpenseKey: (receipt) => links.get(transactionKey(receipt)),
@@ -379,6 +281,16 @@ export function monthlyFundRepaymentOffers({ history, goals, repayments, payDate
   });
 }
 
+// Existing loans reconstruct the balance before the first outstanding withdrawal.
+// A savings target can change independently and is never used as the debt baseline.
+export function previewFundMovement(goal, loans, delta) {
+  const current = Number(goal.amount || 0);
+  const owed = loans.reduce((sum, loan) => sum + (loan.goalId === goal.id ? loan.amount : 0), 0);
+  const baseline = current + owed;
+  const balance = current + delta;
+  return { baseline, balance, owed, remaining: Math.max(0, baseline - balance) };
+}
+
 export function outstandingFundLoans({ history, goals, repayments, through, beforeMonth = '' }) {
   const events = [];
   const funds = emergencyIds(goals);
@@ -388,20 +300,21 @@ export function outstandingFundLoans({ history, goals, repayments, through, befo
       if (date > through || !funds.has(transaction.goalId)) continue;
       if ((isFundBorrow(transaction, goals) || isFundTransferOut(transaction, goals))
         && (!beforeMonth || period < beforeMonth)) {
-        events.push({ date, period, goalId: transaction.goalId, amount: Number(transaction.amount), order: 0 });
+        events.push({ date, createdAt: transaction.createdAt, period, goalId: transaction.goalId, amount: Number(transaction.amount), order: 0 });
       } else if (isFundTransferIn(transaction, goals) && !transaction.fundRepaymentId) {
-        events.push({ date, goalId: transaction.goalId, amount: Number(transaction.amount), order: 1 });
+        events.push({ date, createdAt: transaction.createdAt, goalId: transaction.goalId, amount: Number(transaction.amount), order: 1 });
       }
     }
   }
   for (const item of repayments) {
     if (item.kind !== 'borrow' || !item.payDate || item.payDate > through) continue;
     const period = `${item.debtYear}-${String(Number(item.debtMonth) + 1).padStart(2, '0')}`;
-    events.push({ date: item.payDate, period, goalId: item.goalId, amount: Number(item.amount), order: 2 });
+    events.push({ date: item.payDate, createdAt: item.createdAt, period, goalId: item.goalId, amount: Number(item.amount), order: 2 });
   }
 
   const balances = new Map();
-  for (const event of events.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)) {
+  for (const event of events.sort((a, b) => a.date.localeCompare(b.date)
+    || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.order - b.order)) {
     const key = `${event.period}|${event.goalId}`;
     if (event.order === 0) {
       const [year, month] = event.period.split('-').map(Number);
@@ -456,7 +369,7 @@ function byRecent(left, right) {
     || right.amount - left.amount;
 }
 
-export function listFlowItems(transactions = [], goals = [], context, { through, wallet } = {}) {
+export function listFlowItems(transactions = [], goals = [], context) {
   const helped = [];
   const reimbursements = [];
   const directSpends = [];
@@ -481,21 +394,14 @@ export function listFlowItems(transactions = [], goals = [], context, { through,
     if (isFundBorrow(transaction, goals)) directSpends.push(flowEntry(transaction, amount));
   });
   const coverage = coverFundTransfers(transactions, goals);
-  const fundedSpends = context ? transactions.flatMap((transaction) => {
-    const amount = context.funded(transaction);
-    return amount > 0 ? [{ transaction, amount }] : [];
-  }) : coverage.spends;
-  const fundedTotal = fundedSpends.reduce((sum, item) => sum + item.amount, 0);
   const directTotal = directSpends.reduce((sum, item) => sum + item.amount, 0);
   return {
     helped: helped.sort(byRecent),
     reimbursements: reimbursements.sort(byRecent),
     transfers: coverage.transfers.map((item) => flowEntry(item.transaction, item.amount, { toWallet: item.toWallet })).sort(byRecent),
-    spends: [...directSpends, ...fundedSpends.map((item) => flowEntry(item.transaction, item.amount))].sort(byRecent),
+    spends: directSpends.sort(byRecent),
     repayments: coverage.repayments.map((transaction) => flowEntry(transaction, transaction.amount)).sort(byRecent),
-    spent: directTotal + fundedTotal,
-    remainder: context && through ? context.fundRemaining(through, wallet)
-      : coverage.buckets.reduce((sum, bucket) => sum + bucket.remaining, 0),
+    spent: directTotal,
   };
 }
 
@@ -507,8 +413,9 @@ export function salaryPictureLines(picture) {
   }
   if (picture.commission > 0) lines.push(`Hoa hồng ${utils.formatVND(picture.commission)}`);
   if (picture.unreimbursed > 0) lines.push(`Chi hộ chưa nhận lại ${utils.formatVND(picture.unreimbursed)}`);
-  if (picture.fundBorrow > 0) lines.push(`Mượn quỹ khẩn cấp ${utils.formatVND(picture.fundBorrow)} · trả từ lương tháng sau`);
-  if (picture.outstandingBorrow > 0) lines.push(`Còn nợ quỹ khẩn cấp ${utils.formatVND(picture.outstandingBorrow)} · trả khi nhận lương`);
+  if (picture.fundBorrow > 0) lines.push(`Mượn quỹ khẩn cấp ${utils.formatVND(picture.fundBorrow)}`);
+  if (picture.outstandingBorrow > 0) lines.push(`Còn nợ quỹ khẩn cấp ${utils.formatVND(picture.outstandingBorrow)}`);
+  if (picture.repaid > 0 && picture.outstandingBorrow === 0) lines.push("Đã trả đủ quỹ khẩn cấp");
   if (picture.repaid > 0) lines.push(`Trả quỹ khẩn cấp ${utils.formatVND(picture.repaid)}`);
   return lines;
 }
