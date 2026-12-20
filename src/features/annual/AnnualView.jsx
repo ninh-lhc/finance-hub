@@ -117,7 +117,7 @@ export default function AnnualView(props) {
                            </div>
                         </div>
                         <div className="tone-surplus rounded-2xl shadow-sm p-5 min-w-0 text-white">
-                           <p className="text-sm text-white">Tích lũy trong kỳ</p>
+                           <p className="text-sm text-white">Chênh lệch thu chi</p>
                            <h3 className="text-2xl font-semibold text-white break-words tabular-nums mt-2">{utils.formatVND(logic.annualData.scopeSurplus)}</h3>
                            {previousYearReady && (
                              <p className="mt-2"><DeltaLabel light delta={buildAmountDelta(logic.annualData.scopeSurplus, previousScope.surplus)} prefix={deltaPrefix} /></p>

@@ -278,7 +278,9 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
         - item.payments.reduce((paid, p) => p.date > through ? paid : paid + p.amount, 0), 0),
     advances: (through = '9999-12-31') => open.filter(item => item.transaction.date <= through).map(item => {
       const received = item.payments.reduce((sum, p) => p.date <= through ? sum + p.amount : sum, 0);
-      return { transaction: item.transaction, received, remaining: Number(item.transaction.amount) - received };
+      const remaining = Number(item.transaction.amount) - received;
+      return { transaction: item.transaction, received, remaining,
+        settledDate: remaining === 0 ? item.payments.at(-1)?.date : undefined };
     }),
     receipt: (transaction) => receipts.get(transactionKey(transaction)),
     candidates: (receipt) => choices.get(transactionKey(receipt)) || [],

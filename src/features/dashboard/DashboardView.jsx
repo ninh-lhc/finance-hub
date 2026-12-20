@@ -389,7 +389,6 @@ export default function DashboardView(props) {
     .slice(Math.max(0, selectedMonth - 5), selectedMonth + 1)
     .map((month) => ({ ...month, label: `T${month.month + 1}` }));
   const surplus = logic.salaryPicture?.surplus ?? (logic.income - logic.expense);
-  const saveRate = logic.income > 0 ? (surplus / logic.income) * 100 : 0;
   const expenseSlices = topExpenseSlices(logic.expenseChart);
   const spendRate = logic.income > 0 ? (logic.expense / logic.income) * 100 : 0;
   const advisor = advisorTone(logic.income, logic.expense);
@@ -406,9 +405,10 @@ export default function DashboardView(props) {
   };
   const incomeDetail = monthComparison?.ready ? deltaPhrase(monthComparison.incomeDelta) : 'Đang đối chiếu';
   const expenseDetail = monthComparison?.ready ? deltaPhrase(monthComparison.expenseDelta) : 'Đang đối chiếu';
-  const surplusDetail = monthComparison?.ready
-    ? `Tiết kiệm ${saveRate.toFixed(0)}% · ${deltaPhrase(monthComparison.surplusDelta)}`
-    : `Tỷ lệ tiết kiệm ${saveRate.toFixed(0)}%`;
+  const period = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0');
+  const pending = advances.filter(item => item.remaining > 0).reverse();
+  const settled = advances.filter(item => item.remaining === 0 &&
+    (item.transaction.date?.startsWith(period) || item.settledDate?.startsWith(period))).reverse();
   const goalProgress = logic.priorityGoal ? utils.calculateProgress(logic.priorityGoal.amount, logic.priorityGoal.target) : 0;
   const goalDone = Boolean(logic.priorityGoal) && goalProgress >= 100;
   const fieldClass = 'bg-transparent text-xs font-black text-[#1B2559] outline-none cursor-pointer uppercase tracking-widest';
@@ -476,21 +476,29 @@ export default function DashboardView(props) {
         />
         <ColorStat
           tone="bg-[#E3940A]"
-          label="Tích lũy"
-          shortLabel="Tích lũy"
+          label="Chênh lệch thu chi"
+          shortLabel="Thu − chi"
           amount={utils.formatVND(surplus)}
           compact={compactVnd(surplus)}
-          detail={surplusDetail}
-          shortDetail={monthComparison?.ready ? deltaPhrase(monthComparison.surplusDelta, true) : `${saveRate.toFixed(0)}%`}
+          detail="Thu nhập trừ chi cá nhân trong tháng"
+          shortDetail="Trong tháng"
           icon={<Landmark size={18} className="text-white/90 shrink-0" />}
           onClick={openReport}
         />
       </div>
-      <SalaryNotes picture={logic.salaryPicture} />
-      {advances.some(item => item.remaining > 0 || item.transaction.date?.startsWith(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0'))) && (
-        <details className="rounded-2xl border border-slate-100 bg-white p-4 text-sm text-[#1B2559]">
-          <summary className="cursor-pointer font-bold">Chi hộ · {advances.filter(item => item.remaining > 0).length} khoản chờ nhận lại</summary>
-          {advances.filter(item => item.remaining > 0 || item.transaction.date?.startsWith(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0'))).reverse().map(item => (
+      <SalaryNotes picture={logic.salaryPicture} showBalance={showBalance} onReport={openReport} />
+      {(pending.length > 0 || settled.length > 0) && (
+        <section className="rounded-2xl border border-slate-100 bg-white px-5 text-sm text-[#1B2559]">
+          {[
+            { label: 'Chờ nhận lại', items: pending, field: 'remaining' },
+            { label: 'Đã nhận đủ', items: settled, field: 'received' },
+          ].map(({label, items, field}) => items.length > 0 && (
+          <details key={period + field} className="border-b border-slate-100 py-4 last:border-0">
+            <summary className="cursor-pointer font-semibold">
+              <span className="float-right tabular-nums">{shownMoney(showBalance, items.reduce((sum, item) => sum + item[field], 0))}</span>
+              Chi hộ · {label} ({items.length})
+            </summary>
+            {items.map(item => (
             <div key={item.transaction.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
               <div>
                 <strong>{item.transaction.note || 'Chi hộ'}</strong>
@@ -501,8 +509,10 @@ export default function DashboardView(props) {
                 {item.remaining > 0 && logic.isCurrentMonthView && <button type="button" onClick={() => onReceive(item)} className="rounded-xl bg-[#4318FF] px-4 py-3 text-xs font-bold text-white">Nhận lại</button>}
               </div>
             </div>
+            ))}
+          </details>
           ))}
-        </details>
+        </section>
       )}
 
       {sixJarsPanel}
