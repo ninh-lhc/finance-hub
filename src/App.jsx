@@ -1,4 +1,4 @@
-import { PERSONAL_REFUND, refundLedger, refundSplit } from './logic/personalRefunds.js';
+import { PERSONAL_REFUND, refundLedger, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
   collection, addDoc, doc, deleteDoc, updateDoc, setDoc, getDoc, getDocs, writeBatch, increment, runTransaction
@@ -57,7 +57,7 @@ import {
   deleteGoalFromFirestore,
   lockFundRepayment,
 } from './services/finance/planningService.js';
-import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, splitReceipt, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
+import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
 import { getTransactionMonthCollectionNames, isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
@@ -348,16 +348,16 @@ export default function App() {
   const receiptOptions = useMemo(() => {
     if (!showModal || (!isReceipt && !isRefund) || !history) return [];
     const date = formData.date || todayKey;
-    if (isRefund) {
-      const ledger = editingTxId ? refundLedger(history.flatMap(entry => entry.transactions), editingTxId) : refunds;
-      return [...ledger.purchases.values()].filter(item => item.remaining > 0 && item.transaction.date <= date)
-        .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
-    }
-    const rows = history.flatMap(entry => entry.transactions).filter(row => row.id !== editingTxId && row.date <= date);
-    return buildFinanceContext(rows, goals, reimbursementLinks).advances(date)
-      .filter(item => item.remaining > 0 && item.transaction.id);
+    const rows = history.flatMap(entry => entry.transactions).filter(row => row.id !== editingTxId);
+    const ledger = editingTxId ? refundLedger(rows) : refunds;
+    const advances = date.slice(0,7) === '2026-11' ? [] :
+      buildFinanceContext(rows, goals, reimbursementLinks).advances();
+    return [...advances, ...ledger.purchases.values()]
+      .filter(item => item.remaining > 0 && item.transaction.id && item.transaction.date <= date)
+      .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
   }, [history, refunds, isRefund, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
-  const selectedAdvance = receiptOptions.find(item => item.transaction.id === formData.receiptExpenseId);
+  const receiptPlan = planReceipt(formData, receiptOptions);
+  const linkedAdvance = id => id && financeContext?.advances().find(item => item.transaction.id === id && item.received > 0);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
     history, goals, repayments: fundRepayments, through: todayKey,
   }), [history, goals, fundRepayments, todayKey]);
@@ -596,18 +596,20 @@ export default function App() {
 
     saveTransaction: async () => {
       if (!user || saveTransactionLock.current) return;
-      if (isRefund && !selectedAdvance) {
-        showToast('Chọn khoản chi cá nhân gốc trước khi lưu.', 'warning');
+      if ((isRefund || isReceipt) && !receiptPlan.valid) {
+        showToast('Kiểm tra lại các khoản đã chọn và số tiền phân bổ.', 'warning');
+        return;
+      }
+      const advance = linkedAdvance(editingTxId);
+      if (advance && (formData.type !== 'EXPENSE' || formData.category !== advance.transaction.category ||
+        formData.date !== advance.transaction.date || Number(formData.amount) < advance.received)) {
+        showToast('Hãy sửa khoản nhận lại trước khi đổi khoản chi hộ.', 'warning');
         return;
       }
       const refunded = refunds.purchases.get(editingTxId);
       if (refunded?.received && (formData.type !== 'EXPENSE' || Number(formData.amount) < refunded.received ||
         formData.date !== refunded.transaction.date || formData.category !== refunded.transaction.category || formData.goalId)) {
         showToast('Hãy sửa khoản hoàn liên quan trước khi đổi khoản chi gốc.', 'warning');
-        return;
-      }
-      if (isReceipt && !selectedAdvance) {
-        showToast('Chọn khoản chi hộ còn thiếu trước khi lưu.', 'warning');
         return;
       }
       let transferGoalOut = { goalId: '', goalDelta: 0 };
@@ -656,18 +658,13 @@ export default function App() {
       let savedTransactionId;
       delete payload.originalTx;
       delete payload.receiptExpenseId;
-      if (isRefund || originalTx?.refundFor) {
-        const split = refundSplit(payload.amount, selectedAdvance?.remaining || 0);
-        payload.refundFor = isRefund ? selectedAdvance.transaction.id : '';
-        payload.refundPrincipal = isRefund ? split.principal : 0;
-        payload.refundExtra = isRefund ? split.extra : 0;
+      delete payload.picks;
+      if (originalTx?.receiptParts || originalTx?.refundFor || originalTx?.category === PASS_THROUGH_INCOME) {
+        Object.assign(payload, { receiptParts: [], refundFor: '', refundPrincipal: 0, refundExtra: 0,
+          commissionFor: '', confirmedCommission: 0 });
       }
-      const receiptExpenseId = isReceipt ? selectedAdvance.transaction.id : '';
-      if (isReceipt || originalTx?.category === PASS_THROUGH_INCOME) {
-        payload.commissionFor = receiptExpenseId;
-        payload.confirmedCommission = isReceipt ? splitReceipt(payload.amount, selectedAdvance.remaining).commission : 0;
-      }
-      
+      if (isRefund || isReceipt) Object.assign(payload, receiptPlan.payload);
+
       if (modalType === 'TRANSACTION') {
           if (!payload.date) payload.date = utils.getLocalYMD();
           for (const field of ['salaryPeriod', 'salaryBudgetMonth']) {
@@ -723,7 +720,6 @@ export default function App() {
             payload,
             editingTransactionId: editingTxId,
             originalTransaction: originalTx,
-            receiptExpenseId,
             isTransferCreate: false,
           });
       } else {
@@ -737,9 +733,7 @@ export default function App() {
             payload: { ...payload, id: savedTransactionId },
             goals,
             fundRepayments,
-            reimbursementLinks: receiptExpenseId
-              ? [...reimbursementLinks, { receiptKey: savedTransactionId, expenseKey: receiptExpenseId }]
-              : reimbursementLinks,
+            reimbursementLinks,
             getCollectionRef,
             getDocRef,
           });
@@ -767,7 +761,7 @@ export default function App() {
         : col === 'goals'
           ? (goals || []).find((entry) => entry.id === id)
           : null;
-      if (col === 'transactions' && refunds.purchases.get(id)?.received) {
+      if (col === 'transactions' && (refunds.purchases.get(id)?.received || linkedAdvance(id))) {
         showToast('Hãy xóa hoặc đổi khoản hoàn liên quan trước khi xóa khoản chi gốc.', 'warning');
         return;
       }
@@ -1002,7 +996,7 @@ export default function App() {
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
-    setFormData({ receiptExpenseId: tx.refundFor || financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
+    setFormData({ picks: tx.receiptParts?.length ? tx.receiptParts.map(({id, amount}) => ({id, amount})) : undefined, receiptExpenseId: tx.refundFor || financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.receiptParts?.length ? PERSONAL_REFUND : tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
     setUseLinkedWallet(!!tx.linkedWallet);
     setShowModal(true);
   };
@@ -1189,7 +1183,7 @@ export default function App() {
                 setModalType('TRANSACTION');
                 setEditingTxId(null);
                 setUseLinkedWallet(false);
-                setFormData({ type: 'INCOME', category: PASS_THROUGH_INCOME, date: todayKey,
+                setFormData({ type: 'INCOME', category: PERSONAL_REFUND, date: todayKey,
                   wallet: wallets.includes(transaction.wallet) ? transaction.wallet : wallets[0],
                   amount: remaining, receiptExpenseId: transaction.id, note: transaction.note || '' });
                 setShowModal(true);
@@ -1384,7 +1378,7 @@ export default function App() {
       {showModal && (
             <TransactionModal
               receiptOptions={receiptOptions}
-              selectedAdvance={selectedAdvance}
+              receiptPlan={receiptPlan}
               currentLoans={currentLoans}
               editingTxId={editingTxId}
               formData={formData}

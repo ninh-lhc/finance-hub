@@ -222,6 +222,13 @@ function readLedgerMetadata(value) {
   for (const key of ['salaryPeriod', 'salaryBudgetMonth']) {
     if (typeof metadata[key] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(metadata[key])) data[key] = metadata[key];
   }
+  if (Array.isArray(metadata.receiptParts) && metadata.receiptParts.length &&
+      metadata.receiptParts.every(line => validDocumentId(line?.id) && typeof line.advance === 'boolean' &&
+        Number.isSafeInteger(line.amount) && line.amount > 0) &&
+      Number.isSafeInteger(metadata.refundExtra) && metadata.refundExtra >= 0) {
+    data.receiptParts = metadata.receiptParts.map(({id, amount, advance}) => ({id, amount, advance}));
+    data.refundExtra = metadata.refundExtra;
+  }
   if (validDocumentId(metadata.refundFor) && Number.isSafeInteger(metadata.refundPrincipal) && metadata.refundPrincipal >= 0
     && Number.isSafeInteger(metadata.refundExtra) && metadata.refundExtra >= 0) {
     Object.assign(data, { refundFor: metadata.refundFor, refundPrincipal: metadata.refundPrincipal, refundExtra: metadata.refundExtra });
@@ -344,6 +351,14 @@ export function parseFinanceCsv(csvText, options = {}) {
       continue;
     }
 
+    const parts = metadata.data?.receiptParts;
+    if (parts && (type !== 'INCOME' ||
+      category !== (parts.some(line => line.advance) ? 'Thu nợ/Hoàn ứng' : 'Hoàn chi cá nhân') ||
+      new Set(parts.map(line => line.id)).size !== parts.length ||
+      parts.reduce((sum,line) => sum + line.amount, metadata.data.refundExtra) !== amount)) {
+      errors.push({ rowNumber, code: 'CSV_INVALID_METADATA', message: 'Phân bổ nhận lại không khớp giao dịch.' });
+      continue;
+    }
     const [y, m] = date.split('-');
     const colName = `transactions_${y}_${m}`;
 
@@ -503,7 +518,7 @@ export function serializeFinanceCsv(input) {
         goalBalanceRevision: t.goalBalanceRevision, fundRepaymentId: t.fundRepaymentId,
         goals: index === 0 ? goals : undefined,
         repayments: index === 0 ? repayments : undefined,
-        refundFor: t.refundFor, refundPrincipal: t.refundPrincipal, refundExtra: t.refundExtra,
+        receiptParts: t.receiptParts, refundFor: t.refundFor, refundPrincipal: t.refundPrincipal, refundExtra: t.refundExtra,
         commissionFor: t.commissionFor, confirmedCommission: t.confirmedCommission,
         expenseKey: t.type === 'INCOME' && t.category === 'Thu nợ/Hoàn ứng' ? expenseByReceipt.get(t.id) : undefined,
       }))] : []),

@@ -15,6 +15,14 @@ import {
 } from './financeCsv.js';
 
 describe('parseCsvLine', () => {
+  it('preserves a mixed receipt as one movement and rejects inconsistent totals', () => {
+    const receiptParts = [{id:'a',advance:true,amount:80000},{id:'b',advance:false,amount:30000}];
+    const row = {id:'r',date:'2026-12-20',type:'INCOME',category:'Thu nợ/Hoàn ứng',wallet:'Cash',receiptParts,refundExtra:10000};
+    const read = amount => parseFinanceCsv(serializeFinanceCsv({transactions:[{...row,amount}]}));
+    expect(read(120000).rows).toMatchObject([{data:{receiptParts,refundExtra:10000,amount:120000}}]);
+    expect(read(110000).rows).toHaveLength(0);
+  });
+
   it('round-trips only the manual links for receipts in the exported period', () => {
     const transactions = [{ id: 'receipt', date: '2026-12-01', type: 'INCOME', category: 'Thu nợ/Hoàn ứng',
       amount: 120, wallet: 'Cash' }];

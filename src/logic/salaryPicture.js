@@ -210,7 +210,7 @@ export function personalIncomeEntry(row, context) {
   if (isSalaryIncome(row)) return row;
   if (row.type !== 'INCOME' || row.category !== PASS_THROUGH_INCOME) return null;
   const amount = context?.receipt(row)?.commission;
-  return amount ? { ...row, category: 'Hoa hồng', amount, sourceReceipt: row } : null;
+  return amount ? { ...row, category: 'Hoa hồng', amount, sourceReceipt: row.sourceReceipt || row } : null;
 }
 
 export function buildFinanceContext(transactions, goals, reimbursementLinks = []) {
@@ -235,6 +235,25 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
     }
     if (transaction.type !== 'INCOME' || transaction.category !== PASS_THROUGH_INCOME) continue;
     const receiptKey = transactionKey(transaction);
+    if (transaction.receiptParts?.length) {
+      const allocations = [];
+      let matched = 0;
+      let expected = 0;
+      for (const line of transaction.receiptParts) {
+        if (!line.advance) continue;
+        expected += line.amount;
+        const item = open.find(entry => entry.transaction.id === line.id);
+        if (!item) continue;
+        const paid = Math.min(line.amount, item.remaining);
+        if (!paid) continue;
+        item.remaining -= paid;
+        matched += paid;
+        item.payments.push({ date: transaction.date, amount: paid });
+        allocations.push({ expense: item.transaction, amount: paid });
+      }
+      receipts.set(receiptKey, { matched, allocations, commission: transaction.refundExtra || 0, unmatched: expected - matched });
+      continue;
+    }
     const linkedExpense = links.get(receiptKey);
     const candidates = open.filter((item) => item.remaining > 0);
     // Capture the open advances before this receipt or later same-day receipts pay them.

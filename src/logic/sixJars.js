@@ -153,11 +153,16 @@ function cashFlow(rows, wallets, goals, refunds) {
     flow.net += value;
     if (row.transferId || ['Chuyển khoản đi', 'Chuyển khoản đến'].includes(row.category)) flow.transfers += value;
     else if (row.category === 'Số dư đầu kỳ' && value > 0) flow.initial += value;
-    else if (row.category === PERSONAL_REFUND && value > 0) {
+    else if ((row.category === PERSONAL_REFUND || row.receiptParts?.length) && value > 0) {
       const part = refunds?.parts.get(row.id);
       const extra = part?.extra || 0;
-      if (part?.sameMonth) flow.paid -= part.principal;
-      flow.refunds += value - extra - (part?.sameMonth ? part.principal : 0);
+      const recovered = row.receiptParts?.reduce((sum, line) => sum + (line.advance ? line.amount : 0), 0) || 0;
+      if (recovered) {
+        flow.recoveries.push({ ...row, amount: recovered });
+        flow.recovered += recovered;
+      }
+      flow.paid -= part?.discount || 0;
+      flow.refunds += value - recovered - extra - (part?.discount || 0);
       if (extra) flow.receipts.push({ ...row, category: EXTRA_INCOME, amount: extra });
     }
     else if (row.category === REFUND && value > 0) flow.refunds += value;

@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { PERSONAL_REFUND, refundSplit } from '../../logic/personalRefunds.js';
+import { PERSONAL_REFUND } from '../../logic/personalRefunds.js';
 import { X } from 'lucide-react';
 import { isSalary } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
-import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, splitReceipt, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
+import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, PASS_THROUGH_EXPENSE, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
 
 function GoalSelect({ label, emptyLabel, goals, value, onChange, hint, hintTone }) {
   if (!goals.length) return null;
@@ -54,7 +54,7 @@ export default function TransactionModal(props) {
     isSavingTransaction,
     goals,
     walletBalances,
-    currentLoans, receiptOptions = [], selectedAdvance,
+    currentLoans, receiptOptions = [], receiptPlan,
   } = props;
 
   const [query, setQuery] = useState('');
@@ -64,9 +64,16 @@ export default function TransactionModal(props) {
     [row.note, row.category, row.wallet, utils.formatDisplayDate(row.date), row.amount, utils.formatVND(row.amount)]
       .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const linked = isReceipt || isRefund;
-  const refund = isRefund && selectedAdvance && refundSplit(formData.amount, selectedAdvance.remaining);
-  const breakdown = refund ? { principal: refund.principal, commission: refund.extra, outstanding: refund.netCost }
-    : selectedAdvance && splitReceipt(formData.amount, selectedAdvance.remaining);
+  const lines = receiptPlan?.lines || [];
+  const selected = new Set(lines.map(line => line.id));
+  function updatePicks(picks) {
+    setFormData({ ...formData, picks, receiptExpenseId: '' });
+  }
+  function toggle(id) {
+    const picks = (formData.picks ?? lines.map(line => ({id: line.id}))).filter(line => line.id !== id);
+    if (!selected.has(id)) picks.push({ id });
+    updatePicks(picks);
+  }
   const chargedWallet = formData.type === 'INCOME'
     ? null
     : (formData.type === 'EXPENSE' && useLinkedWallet && formData.linkedWallet)
@@ -101,7 +108,7 @@ export default function TransactionModal(props) {
       ...formData,
       type,
       category,
-      receiptExpenseId: '',
+      receiptExpenseId: '', picks: [],
       goalId: '',
       fromGoalId: '',
       toGoalId: '',
@@ -114,7 +121,7 @@ export default function TransactionModal(props) {
 
         <div className="flex justify-between items-center mb-6 flex-shrink-0">
           <h3 className="text-xs font-black text-[#1B2559] uppercase tracking-widest italic">
-            {isRefund ? PERSONAL_REFUND : isReceipt ? 'Nhận lại tiền chi hộ' : editingTxId ? 'Cập nhật giao dịch' : formData.type === 'INCOME' ? 'Thêm thu nhập' : formData.type === 'EXPENSE' ? 'Ghi khoản chi' : 'Chuyển khoản nội bộ'}
+            {linked ? 'Nhận lại tiền' : editingTxId ? 'Cập nhật giao dịch' : formData.type === 'INCOME' ? 'Thêm thu nhập' : formData.type === 'EXPENSE' ? 'Ghi khoản chi' : 'Chuyển khoản nội bộ'}
           </h3>
           <button onClick={handleCloseModal} className="p-2.5 bg-gray-50 rounded-full text-gray-400 hover:text-gray-600 transition-all"><X size={18}/></button>
         </div>
@@ -129,10 +136,10 @@ export default function TransactionModal(props) {
 
         <div className="space-y-5">
           {!editingTxId && formData.type === 'INCOME' && !linked && (
-            <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => switchType('INCOME', PERSONAL_REFUND)} className="rounded-xl bg-indigo-50 p-3 text-sm font-semibold text-[#4318FF]">Hoàn chi cá nhân</button>
-            <button type="button" onClick={() => switchType('INCOME', PASS_THROUGH_INCOME)} className="w-full rounded-xl bg-[#F4F7FE] p-3 text-sm font-semibold text-[#4318FF]">Nhận lại tiền chi hộ</button>
-            </div>
+            <button type="button" onClick={() => switchType('INCOME', PERSONAL_REFUND)} className="w-full rounded-xl bg-indigo-50 p-3 text-sm font-semibold text-[#4318FF]">
+              Nhận lại tiền
+              <span className="block text-xs font-normal">Chi hộ · Hoàn chi cá nhân</span>
+            </button>
           )}
           {isSalary(formData) && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -152,12 +159,12 @@ export default function TransactionModal(props) {
 
           <div className="space-y-1.5">
             <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Nội dung</label>
-            <input type="text" className="w-full p-4 bg-[#F4F7FE] rounded-2xl font-black text-xs text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20" placeholder={formData.type === 'TRANSFER' ? 'Mượn quỹ, trả quỹ, chuyển ví…' : 'Mua sắm, ăn sáng...'} value={formData.note || ''} onChange={e => setFormData({...formData, note: e.target.value})} />
+            <input type="text" className="w-full p-4 bg-[#F4F7FE] rounded-2xl font-black text-xs text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20" placeholder={formData.type === 'TRANSFER' ? 'Mượn quỹ, trả quỹ, chuyển ví…' : linked ? 'Ghi chú (nếu có)' : 'Mua sắm, ăn sáng...'} value={formData.note || ''} onChange={e => setFormData({...formData, note: e.target.value})} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">{formData.type === 'TRANSFER' ? 'Từ ví' : 'Nguồn tiền'}</label>
+              <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">{formData.type === 'TRANSFER' ? 'Từ ví' : linked ? 'Ví nhận' : 'Nguồn tiền'}</label>
               <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={formData.wallet || wallets[0]} onChange={e => setFormData({...formData, wallet: e.target.value, fromGoalId: '', goalId: (formData.type === 'EXPENSE' && useLinkedWallet && formData.linkedWallet) ? formData.goalId : ''})}>
                 {(wallets || []).map(w => <option key={w} value={w}>{w}</option>)}
               </select>
@@ -173,8 +180,8 @@ export default function TransactionModal(props) {
             ) : (
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Danh mục</label>
-                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={formData.category || ''} onChange={e => { setQuery(''); setFormData({...formData, category: e.target.value, receiptExpenseId: ''}); }}>
-                  {(categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).filter(c => c !== 'Hoàn tiền mua hàng' || formData.category === c).map(c => <option key={c} value={c}>{c === PASS_THROUGH_INCOME ? 'Nhận lại tiền chi hộ' : c}</option>)}
+                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={linked ? PERSONAL_REFUND : formData.category || ''} onChange={e => { setQuery(''); setFormData({...formData, category: e.target.value, receiptExpenseId: '', picks: []}); }}>
+                  {(categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).filter(c => !['Hoàn tiền mua hàng', PASS_THROUGH_INCOME].includes(c) || (!linked && formData.category === c)).map(c => <option key={c} value={c}>{c === PERSONAL_REFUND ? 'Nhận lại tiền' : c}</option>)}
                 </select>
               </div>
             )}
@@ -182,41 +189,67 @@ export default function TransactionModal(props) {
 
           {linked && (
             <div className="space-y-3 rounded-2xl border border-slate-200 p-4 text-sm text-[#1B2559]">
-              {receiptOptions.length > 0 && <input type="search" placeholder="Tìm theo nội dung, ngày, số tiền" aria-label="Tìm khoản chi"
+              <strong>Chọn một hoặc nhiều khoản chi</strong>
+              <input type="search" placeholder="Tìm nội dung, ngày, số tiền…" aria-label="Tìm khoản chi"
                 className="w-full rounded-xl bg-[#F4F7FE] p-3 text-xs" value={query}
-                onChange={event => {
-                  setQuery(event.target.value);
-                  if (selectedAdvance) setFormData({ ...formData, receiptExpenseId: '' });
-                }} />}
-              {query && !matches.length && <p>Không tìm thấy khoản chi phù hợp.</p>}
-              <label className="grid gap-2 font-semibold">{isRefund ? 'Khoản chi gốc' : 'Khoản đã chi hộ'}
-                <select className="min-w-0 w-full rounded-xl bg-[#F4F7FE] p-3 text-xs" value={selectedAdvance?.transaction.id || ''}
-                  onChange={event => setFormData({ ...formData, receiptExpenseId: event.target.value })}>
-                  <option value="">Chọn khoản cần nhận lại</option>
-                  {matches.map(({transaction: row, remaining}) => <option key={row.id} value={row.id}>
-                    {utils.formatDisplayDate(row.date)} · {row.note || row.category} · {row.wallet} · {utils.formatVND(remaining)}
-                  </option>)}
-                </select>
-              </label>
-              {!receiptOptions.length && <p>{isRefund ? 'Chưa có khoản chi phù hợp đến ngày đã chọn.' : 'Chưa tìm thấy khoản chờ nhận đến ngày đã chọn.'}</p>}
-              {breakdown && <>
-                <p className="text-xs text-slate-600">{selectedAdvance.transaction.note || selectedAdvance.transaction.category} · {selectedAdvance.transaction.linkedWallet || selectedAdvance.transaction.wallet}</p>
-                {[
-                  [isRefund ? 'Đã chi' : 'Đã ứng', selectedAdvance.transaction.amount], ['Đã nhận trước đó', selectedAdvance.received],
-                  ['Hoàn gốc lần này', breakdown.principal], [isRefund ? 'Thu nhập bổ sung' : 'Hoa hồng', breakdown.commission], [isRefund ? 'Bạn tự chi' : 'Còn phải thu', breakdown.outstanding],
-                ].map(([label, amount]) => <div key={label} className="flex justify-between gap-2"><span>{label}</span><strong>{utils.formatVND(amount)}</strong></div>)}
-                {isRefund && <p className="text-xs text-slate-600">{selectedAdvance.transaction.date.slice(0,7) === (formData.date || utils.getLocalYMD()).slice(0,7)
-                  ? 'Giảm chi trong tháng theo danh mục gốc.' : 'Giữ nguyên chi tháng trước. Tiền hoàn vào ví tháng này.'} Chỉ phần dư tính vào thu nhập.</p>}
-                {!isRefund && !!breakdown.commission && <p className="text-xs text-slate-600">Phần dư tính là hoa hồng. Không nhập thêm một giao dịch thu.</p>}
-              </>}
+                onChange={event => setQuery(event.target.value)} />
+              <div className="max-h-48 overflow-y-auto divide-y divide-slate-200">
+                {!matches.length && <p className="text-xs">Không tìm thấy khoản chi phù hợp.</p>}
+                {matches.map(({transaction: row, remaining}) => (
+                  <label key={row.id} className="flex cursor-pointer items-center gap-2 py-2 text-xs">
+                    <input type="checkbox" className="size-4 shrink-0 accent-indigo-600" checked={selected.has(row.id)} onChange={() => toggle(row.id)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold break-words">{row.note || row.category}</span>
+                      <span className="text-slate-500">{utils.formatDisplayDate(row.date)} · {row.linkedWallet || row.wallet}</span>
+                    </span>
+                    <span className="text-right font-semibold">{utils.formatVND(remaining)}
+                      <span className={row.category === PASS_THROUGH_EXPENSE ? 'block text-indigo-600' : 'block text-teal-600'}>
+                        {row.category === PASS_THROUGH_EXPENSE ? 'Chi hộ' : 'Cá nhân'}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!!lines.length && <div className="space-y-2 border-t border-slate-200 pt-3 text-xs">
+                <div className="flex justify-between font-bold"><span>Đã chọn · {lines.length} khoản</span>{utils.formatVND(receiptPlan.capacity)}</div>
+                {lines.map(({id, amount, item, advance}) => (
+                  <div key={id} className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1 break-words">
+                      {item?.transaction.note || item?.transaction.category || 'Không còn hợp lệ'}
+                      {item && amount !== item.remaining && <p className="text-slate-500">{amount > item.remaining ? 'Vượt số còn lại' : advance ? 'Còn phải thu' : 'Bạn tự chi'} {utils.formatVND(Math.abs(item.remaining - amount))}</p>}
+                    </div>
+                    <input inputMode="numeric" aria-label={'Nhận lại cho ' + (item?.transaction.note || id)}
+                      className="w-24 rounded-lg bg-[#F4F7FE] p-2 text-right font-semibold"
+                      value={utils.formatInputNumber(amount || "")} onChange={event => updatePicks(lines.map(line => ({
+                        id: line.id, amount: line.id === id ? utils.parseInputNumber(event.target.value) : line.amount
+                      })))} />
+                    {receiptPlan.difference < 0 && amount + receiptPlan.difference > 0 && (
+                      <button type="button" className="text-indigo-600 font-semibold" onClick={() => updatePicks(lines.map(line => ({
+                        id: line.id, amount: line.amount + (line.id === id ? receiptPlan.difference : 0)
+                      })))}>Trừ thiếu</button>
+                    )}
+                    <button type="button" aria-label="Bỏ chọn" className="p-1 text-lg" onClick={() => toggle(id)}>×</button>
+                  </div>
+                ))}
+                {receiptPlan.valid ? <>
+                  {[['Nhận lại chi hộ', true], ['Hoàn chi cá nhân', false]].map(([label, advance]) => {
+                    const sum = lines.reduce((n,l) => l.advance === advance ? n + l.amount : n, 0);
+                    return sum > 0 && <div key={label} className="flex justify-between"><span>{label}</span><strong>{utils.formatVND(sum)}</strong></div>;
+                  })}
+                  {receiptPlan.extra > 0 && <p className="font-bold text-teal-600">Thu nhập thêm +{utils.formatVND(receiptPlan.extra)}</p>}
+                  <p className="font-bold">Vào ví {formData.wallet || wallets[0]} · {utils.formatVND(formData.amount)}</p>
+                </> : <p role="alert" className="text-orange-600">{!Number(formData.amount) ? 'Nhập tổng tiền thực nhận.' :
+                  receiptPlan.difference ? (receiptPlan.difference < 0 ? 'Chọn “Trừ thiếu” hoặc sửa số tiền từng khoản. Thiếu ' : 'Cần phân bổ thêm ') + utils.formatVND(Math.abs(receiptPlan.difference)) :
+                  'Kiểm tra số tiền từng khoản hoặc bỏ chọn khoản không hợp lệ.'}</p>}
+              </div>}
             </div>
           )}
           {formData.type !== 'TRANSFER' && <p className="text-xs text-slate-600">{({
-            'Chi hộ': 'Bạn ứng tiền trước. Khi được trả, chọn Thu → Thu nợ/Hoàn ứng.',
+            'Chi hộ': 'Bạn ứng tiền trước. Khi được trả, chọn Thu → Nhận lại tiền.',
             'Thu nợ/Hoàn ứng': 'Nhập toàn bộ số tiền thực nhận và chọn ví nhận tiền.',
             'Thu hộ': 'Tiền người khác nhờ giữ. Khi giao lại, chọn Chi → Trả tiền thu hộ.',
             'Trả tiền thu hộ': 'Giao lại tiền đã nhận hộ. Không tính vào chi tiêu cá nhân.',
-            'Hoàn tiền mua hàng': 'Khoản hoàn cũ chưa gắn giao dịch. Chọn Hoàn chi cá nhân để liên kết khoản chi gốc.',
+            'Hoàn tiền mua hàng': 'Khoản hoàn cũ chưa gắn giao dịch. Chọn Nhận lại tiền để liên kết khoản chi gốc.',
             'Hoa hồng': 'Chỉ dùng cho hoa hồng riêng, chưa tính trong khoản nhận lại.',
           })[formData.category]}</p>}
           {chargedLocked > 0 && (
@@ -285,7 +318,7 @@ export default function TransactionModal(props) {
             <input type="date" className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none border-2 border-transparent focus:border-[#4318FF]/20" value={formData.date || utils.getLocalYMD()} onChange={e => setFormData({...formData, date: e.target.value})} />
           </div>
 
-          <button onClick={onSaveTransaction} disabled={goalBlocked || isSavingTransaction || (linked && !selectedAdvance)} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
+          <button onClick={onSaveTransaction} disabled={goalBlocked || isSavingTransaction || (linked && !receiptPlan?.valid)} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
             {isSavingTransaction ? 'Đang lưu...' : editingTxId ? 'Lưu thay đổi' : 'Xác nhận giao dịch'}
           </button>
         </div>

@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
-import { PERSONAL_REFUND, refundLedger, refundSplit } from './personalRefunds.js';
-import { buildSalaryPicture } from './salaryPicture.js';
+import { PERSONAL_REFUND, refundLedger, refundSplit, planReceipt } from './personalRefunds.js';
+import { buildFinanceContext, buildSalaryPicture } from './salaryPicture.js';
 import { buildJarHistory, DEFAULT_JAR_SETTINGS as settings } from './sixJars.js';
 import { calculateWalletBalances } from './balanceMaintenance.js';
 
@@ -37,4 +37,35 @@ it('handles partial payments, excess, edits and deletion without phantom debt', 
   expect(plan(rows,5050000)).toMatchObject({pool:5050000,spent:0,flow:{otherPaid:0,receipts:[{amount:50000}]}});
   expect(plan(rows.slice(0,2),4200000).spent).toBe(800000);
   expect(refundLedger([{...purchase,category:'Chi hộ'},salary]).purchases.size).toBe(0);
+});
+
+const advance = {...purchase,id:'advance',category:'Chi hộ',amount:300000};
+const options = [advance,purchase].map(transaction => ({transaction,remaining:transaction.amount}));
+const picks = options.map(({transaction}) => ({id:transaction.id}));
+it('credits one wallet once, clears advances, reduces personal spending and counts only the excess', () => {
+  const result = planReceipt({amount:1150000,picks},options);
+  expect(result).toMatchObject({valid:true,extra:50000});
+  const receipt = {...salary,id:'mixed',date:'2026-12-20',wallet:'Cash',amount:1150000,...result.payload};
+  const rows = [salary,advance,purchase,receipt];
+  const net = refundLedger(rows).project(rows);
+  expect(net.at(-1).sourceReceipt).toBe(receipt);
+  expect(buildSalaryPicture({transactions:net,context:buildFinanceContext(rows)})).toMatchObject({
+    matched:300000,expense:0,income:5050000,outstandingAdvances:0,unmatchedReimbursement:0
+  });
+  expect(calculateWalletBalances({wallets:['Bank','Cash'],transactions:rows})).toEqual({Bank:3900000,Cash:1150000});
+  expect(plan(rows,5050000)).toMatchObject({spent:0,available:5050000,flow:{recovered:300000,opening:0,otherPaid:0,receipts:[{amount:50000}]}});
+});
+it('requires explicit partial amounts and carries only the unpaid advance forward', () => {
+  expect(planReceipt({amount:500000,picks},options).valid).toBe(false);
+  expect(planReceipt({amount:600000,picks:[picks[0],picks[0]]},options).valid).toBe(false);
+  const result = planReceipt({amount:500000,picks:[{id:'advance',amount:200000},{id:'buy',amount:300000}]},options);
+  expect(result.valid).toBe(true);
+  const receipt = {...salary,id:'mixed',date:'2027-01-02',amount:500000,...result.payload};
+  const rows = [advance,purchase,receipt];
+  const context = buildFinanceContext(rows);
+  expect(context.outstandingAt('2026-12-31')).toBe(300000);
+  expect(context.outstandingAt()).toBe(100000);
+  expect(refundLedger(rows).project(rows)[1].amount).toBe(800000);
+  expect(refundLedger(rows).purchases.get('buy').remaining).toBe(500000);
+  expect(refundLedger(rows,'mixed').purchases.get('buy').remaining).toBe(800000);
 });
