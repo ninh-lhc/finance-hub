@@ -258,10 +258,9 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
     const candidates = open.filter((item) => item.remaining > 0);
     // Capture the open advances before this receipt or later same-day receipts pay them.
     choices.set(receiptKey, candidates.map((item) => item.transaction));
-    const exact = candidates.filter(item => item.remaining === amount);
-    const toSettle = linkedExpense
-      ? candidates.filter(item => transactionKey(item.transaction) === linkedExpense)
-      : exact.length === 1 ? exact : [];
+    // Equal amounts alone are not evidence that a payment belongs to an advance.
+    if (!linkedExpense) continue;
+    const toSettle = candidates.filter(item => transactionKey(item.transaction) === linkedExpense);
     if (!toSettle.length) continue;
     let remainder = amount;
     const allocations = [];

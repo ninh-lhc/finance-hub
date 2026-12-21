@@ -1,7 +1,8 @@
+import { validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
 import { PERSONAL_REFUND, refundLedger, refundOptions, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
-  collection, addDoc, doc, deleteDoc, updateDoc, setDoc, getDoc, getDocs, writeBatch, increment, runTransaction
+  collection, addDoc, doc, deleteDoc, updateDoc, getDoc, getDocs, getDocsFromServer, writeBatch, increment, runTransaction
 } from 'firebase/firestore';
 import { auth, db, baseAppId } from './services/firebase/config.js';
 import useAuthUser from './hooks/useAuthUser.js';
@@ -103,7 +104,7 @@ async function readTransactionHistory(getCollectionRef, throughMonth) {
     .filter(({ period }) => !throughMonth || period <= throughMonth)
     .map(async ({ name, period }) => {
       const snap = await getDocs(getCollectionRef(name));
-      return { period, transactions: snap.docs.map((item) => ({ id: item.id, ...item.data() })) };
+      return { period, cached: snap.metadata.fromCache, transactions: snap.docs.map((item) => ({ id: item.id, ...item.data() })) };
     }));
 }
 
@@ -129,7 +130,7 @@ async function offerFundAdjustment({ payload, goals, fundRepayments, reimburseme
     if (!window.confirm(`Hoàn ${utils.formatVND(amount)} đã chi hộ từ ${goal.name}?${movement}`)) continue;
     await lockFundRepayment({
       getCollectionRef, getDocRef, goalId: goal.id, amount, debtYear: year, debtMonth: month,
-      payDate: date, kind: 'helped', receiptId: `${payload.id}_${goal.id}`, sourceWallet: payload.wallet, destinationWallet,
+      payDate: date, kind: 'helped', receipt: payload, receiptId: `${payload.id}_${goal.id}`, sourceWallet: payload.wallet, destinationWallet,
     });
   }
 }
@@ -323,11 +324,14 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     let active = true;
-    readTransactionHistory(getCollectionRef).then((history) => {
-      if (active) setTransactionHistory({ source: getCollectionRef, history });
+    getDoc(getDocRef('settings', 'receiptState')).then(async snapshot => {
+      const history = await readTransactionHistory(getCollectionRef);
+      const cached = snapshot.metadata.fromCache || history.some(entry => entry.cached);
+      const revision = cached ? null : snapshot.data()?.revision || 0;
+      if (active) setTransactionHistory({ source: getCollectionRef, history, revision });
     }).catch((error) => console.error('Không tải được lịch sử giao dịch', error));
     return () => { active = false; };
-  }, [user, getCollectionRef, annualRefreshTick]);
+  }, [user, getCollectionRef, getDocRef, annualRefreshTick]);
 
   const history = useMemo(() => {
     if (transactionHistory?.source !== getCollectionRef) return null;
@@ -335,6 +339,27 @@ export default function App() {
     const period = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
     return transactionHistory.history.map((entry) => entry.period === period ? { period, transactions } : entry);
   }, [transactionHistory, getCollectionRef, selectedYear, selectedMonth, transactionsReady, transactions]);
+  async function prepareReceiptGuard(id, next, manualTarget) {
+    if (!history || transactionHistory.revision == null) throw conflict('Đang đồng bộ sổ. Vui lòng thử lại sau.');
+    const [links, payments] = await Promise.all([
+      getDocsFromServer(getCollectionRef('reimbursementLinks')),
+      id ? getDocsFromServer(getCollectionRef('fundRepayments')) : null,
+    ]);
+    const locks = (payments?.docs || []).filter(d => d.data().kind === 'helped' && d.id === 'helped_' + id + '_' + d.data().goalId);
+    if (locks.length && (next || manualTarget !== undefined)) {
+      throw conflict('Khoản này đã hoàn vào quỹ. Hãy xóa khoản nhận để hoàn tác rồi ghi lại.');
+    }
+    validateReceiptChange(transactionHistory.history.flatMap(entry => entry.transactions), links.docs.map(d => d.data()), id, next, manualTarget);
+    return { ref: getDocRef('settings', 'receiptState'), revision: transactionHistory.revision, locks };
+  }
+
+  function reportWriteError(error, fallback) {
+    if (error.code === 'receipt-conflict') {
+      setAnnualRefreshTick(v => v + 1);
+      showToast(error.message, 'warning');
+    } else showToast(fallback, 'error');
+  }
+
   const financeContext = useMemo(() => history
     ? buildFinanceContext(history.flatMap((entry) => entry.transactions), goals, reimbursementLinks)
     : undefined, [history, goals, reimbursementLinks]);
@@ -718,6 +743,8 @@ export default function App() {
             getCollectionRef,
             getDocRef,
             payload,
+            receiptGuard: editingTxId || payload.receiptParts?.length
+              ? await prepareReceiptGuard(editingTxId, payload) : undefined,
             editingTransactionId: editingTxId,
             originalTransaction: originalTx,
             isTransferCreate: false,
@@ -727,6 +754,7 @@ export default function App() {
          else { payload.createdAt = new Date().toISOString(); await addDoc(getCollectionRef(colName), payload); }
       }
       
+      let adjustmentFailed = false;
       if (modalType === 'TRANSACTION' && !editingTxId && payload.type === 'INCOME') {
         try {
           await offerFundAdjustment({
@@ -739,15 +767,16 @@ export default function App() {
           });
         } catch (error) {
           console.error(error);
-          showToast('Đã lưu giao dịch, chưa khóa được quỹ', 'warning');
+          adjustmentFailed = true;
         }
       }
-      showToast('Đã lưu thành công!', 'success');
+      if (adjustmentFailed) showToast('Đã lưu giao dịch, chưa khóa được quỹ', 'warning');
+      else showToast('Đã lưu thành công!', 'success');
       handleCloseModal();
       setAnnualRefreshTick(v => v + 1);
       } catch (error) {
           console.error(error);
-          showToast('Lỗi khi lưu giao dịch!', 'error');
+          reportWriteError(error, 'Lỗi khi lưu giao dịch!');
       } finally {
           saveTransactionLock.current = false;
           setIsSavingTransaction(false);
@@ -782,7 +811,10 @@ export default function App() {
                  return; 
              }
              
+             const receiptGuard = txObj.transferId ? undefined : await prepareReceiptGuard(id);
+             if (receiptGuard?.locks.length && !window.confirm('Xóa khoản nhận này cũng sẽ hoàn tác tiền đã trả vào quỹ và chuyển ví liên quan. Tiếp tục?')) return;
              const deleteResult = await deleteTransactionFromFirestore({
+               receiptGuard,
                getCollectionRef,
                getDocRef,
                collectionName: actualCol,
@@ -807,9 +839,8 @@ export default function App() {
           }
       } catch (e) {
           console.error(e);
-          showToast('Lỗi khi xóa dữ liệu!', 'error');
-      }
-      setIsProcessing(false);
+          reportWriteError(e, 'Lỗi khi xóa dữ liệu!');
+      } finally { setIsProcessing(false); }
     },
 
     enableCloudSync: async () => {
@@ -937,6 +968,7 @@ export default function App() {
                     return true;
                   });
                   if (!inserted.length) return 0;
+                  batch.set(getDocRef('settings', 'receiptState'), { revision: increment(1) }, { merge: true });
                   const walletBalances = Object.fromEntries(Object.entries(sumImportImpact(inserted))
                   .filter(([, delta]) => delta !== 0)
                   .map(([wallet, delta]) => [wallet, increment(delta)]));
@@ -958,6 +990,7 @@ export default function App() {
               const chunk = metadata.slice(i, i + chunkSize);
               await runTransaction(db, async (batch) => {
                 const existing = await Promise.all(chunk.map(({ ref }) => batch.get(ref)));
+                batch.set(getDocRef('settings', 'receiptState'), { revision: increment(1) }, { merge: true });
                 chunk.forEach(({ ref, data }, index) => {
                   if (!existing[index].exists()) batch.set(ref, data);
                 });
@@ -1275,6 +1308,7 @@ export default function App() {
 
          {activeTab === 'report' && (
             <ReportView
+              context={financeContext}
               report={monthReport}
               transactions={reportRows}
               selectedMonth={selectedMonth}
@@ -1289,12 +1323,18 @@ export default function App() {
                 const receiptKey = transactionKey(receipt);
                 try {
                   const ref = getDocRef('reimbursementLinks', receiptKey);
-                  if (expense) await setDoc(ref, { receiptKey, expenseKey: transactionKey(expense) });
-                  else await deleteDoc(ref);
+                  const expenseKey = expense ? transactionKey(expense) : null;
+                  const guard = await prepareReceiptGuard(receiptKey, null, expenseKey);
+                  await runTransaction(db, async tx => {
+                    await checkReceiptRevision(tx, guard);
+                    if (expenseKey) tx.set(ref, { receiptKey, expenseKey });
+                    else tx.delete(ref);
+                  });
+                  setAnnualRefreshTick(v => v + 1);
                   showToast('Đã đối chiếu khoản hoàn ứng.', 'success');
                 } catch (error) {
                   console.error(error);
-                  showToast('Chưa lưu được liên kết hoàn ứng.', 'error');
+                  reportWriteError(error, 'Chưa lưu được liên kết hoàn ứng.');
                 }
               }}
               wallets={wallets}

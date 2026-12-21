@@ -489,6 +489,11 @@ export default function DashboardView(props) {
       <SalaryNotes picture={logic.salaryPicture} showBalance={showBalance} onReport={openReport} />
       {(pending.length > 0 || settled.length > 0) && (
         <section className="rounded-2xl border border-slate-100 bg-white px-5 text-sm text-[#1B2559]">
+          {pending.length > 0 && logic.salaryPicture?.unmatchedReimbursement > 0 && (
+            <button type="button" onClick={openReport} className="my-3 w-full rounded-xl bg-amber-50 p-3 text-left text-xs font-semibold text-amber-800">
+              Có tiền đã nhận chưa đối chiếu. Nếu đã ghi thu, mở Báo cáo để ghép khoản chi hộ và tránh cộng tiền hai lần.
+            </button>
+          )}
           {[
             { label: 'Chờ nhận lại', items: pending, field: 'remaining' },
             { label: 'Đã nhận đủ', items: settled, field: 'received' },

@@ -1,3 +1,4 @@
+import { refundLedger } from './personalRefunds.js';
 import {
   expenseByCategory,
   isCountedExpense,
@@ -109,12 +110,17 @@ export function buildPeriodReport({
   reimbursementLinks,
 } = {}) {
   const range = orderedRange(from, to);
-  const period = (transactions || []).filter((transaction) => {
+  // Rebuild net expenses at the cutoff before filtering by wallet or start date.
+  const gross = row => row.sourceReceipt || row;
+  const rows = (transactions || []).map(gross);
+  const historyRows = history ? history.flatMap(entry => entry.transactions).map(gross) : rows;
+  const refunds = refundLedger(historyRows.filter(row => row.date <= range.to));
+  const period = refunds.project(rows).filter((transaction) => {
     if (!inRange(transaction, range.from, range.to)) return false;
     if (wallet && wallet !== 'ALL' && transactionWallet(transaction) !== wallet) return false;
     return true;
   });
-  const context = buildFinanceContext(history ? history.flatMap((entry) => entry.transactions) : transactions, goals, reimbursementLinks);
+  const context = buildFinanceContext(historyRows, goals, reimbursementLinks);
   const scopedRepayments = wallet === 'ALL' ? repayments : repayments.filter((item) => (
     (item.sourceWallet || goals.find((goal) => goal.id === item.goalId)?.wallet) === wallet
   ));

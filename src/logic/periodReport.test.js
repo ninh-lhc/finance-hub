@@ -118,7 +118,7 @@ describe('buildPeriodReport', () => {
       { id: 'out', type: 'EXPENSE', category: 'Chi hộ', date: '2026-10-01', amount: 100, wallet: 'A' },
       { id: 'in', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', date: '2026-10-03', amount: 100, wallet: 'B' },
     ];
-    const options = { transactions, wallet: 'A', from: '2026-10-01' };
+    const options = { transactions, wallet: 'A', from: '2026-10-01', reimbursementLinks: [{receiptKey:'in',expenseKey:'out'}] };
     expect(buildPeriodReport({ ...options, to: '2026-10-02' }).picture.unreimbursed).toBe(100);
     expect(buildPeriodReport({ ...options, to: '2026-10-03' }).picture.unreimbursed).toBe(0);
   });

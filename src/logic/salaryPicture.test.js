@@ -247,12 +247,13 @@ describe('buildSalaryPicture', () => {
     expect(buildSalaryPicture({ transactions: [second], context: linked }).unreimbursed).toBe(100);
   });
 
-  it('uses only the unique matching balance and leaves excess for review', () => {
+  it('requires an explicit link even for a unique amount and identical note', () => {
     const first = tx({ id: 'old', date: '2027-01-30', type: 'EXPENSE', category: 'Chi hộ', amount: 60 });
     const second = tx({ id: 'new', date: '2027-02-01', type: 'EXPENSE', category: 'Chi hộ', amount: 100, note: 'Đi chợ' });
     const payment = tx({ id: 'receipt', date: '2027-02-02', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 100, note: 'Đi chợ' });
     const last = { ...payment, id: 'last', date: '2027-02-03', amount: 80 };
-    const context = buildFinanceContext([last, second, payment, first], goals);
+    expect(buildFinanceContext([last, second, payment, first], goals).receipt(payment)).toBeUndefined();
+    const context = buildFinanceContext([last, second, payment, first], goals, [{receiptKey:'receipt',expenseKey:'new'}]);
     expect(context.receipt(payment)).toMatchObject({ commission: 0, allocations: [
       { expense: second, amount: 100 },
     ] });
@@ -376,7 +377,7 @@ it('carries partial repayment across years and wallets without inventing commiss
   const first = {id:'y',date:'2027-01-01',wallet:'Cash',type:'INCOME',category:'Thu nợ/Hoàn ứng',amount:200000};
   const last = {...first,id:'z',date:'2027-01-02',amount:300000};
   const extra = {...last,id:'extra',date:'2027-01-03',amount:15000};
-  const context = buildFinanceContext([advance,first,last,extra],[],[{receiptKey:'y',expenseKey:'x'}]);
+  const context = buildFinanceContext([advance,first,last,extra],[],[{receiptKey:'y',expenseKey:'x'},{receiptKey:'z',expenseKey:'x'}]);
   expect(context.outstandingAt('2026-12-31')).toBe(500000);
   expect(context.outstandingAt('2027-01-01')).toBe(300000);
   expect(buildSalaryPicture({transactions:[first,last,extra],context})).toMatchObject({matched:500000,outstandingAdvances:0,unmatchedReimbursement:15000,commission:0,income:0});
@@ -389,7 +390,8 @@ it('matches electricity once and keeps a separate purchase refund out of income'
     {id:'cash', date:'2026-12-05', type:'INCOME', category:'Thu nợ/Hoàn ứng', amount:900000},
     {id:'refund', date:'2026-12-19', type:'INCOME', category:'Hoàn tiền mua hàng', amount:65000},
   ];
-  expect(buildSalaryPicture({transactions})).toMatchObject({income:0,expense:0,commission:0,matched:900000,outstandingAdvances:40000,unmatchedReimbursement:0});
+  const context = buildFinanceContext(transactions,[],[{receiptKey:'cash',expenseKey:'bill'}]);
+  expect(buildSalaryPicture({transactions,context})).toMatchObject({income:0,expense:0,commission:0,matched:900000,outstandingAdvances:40000,unmatchedReimbursement:0});
 });
 
 it('splits a single selected receipt without increasing the wallet twice', () => {
@@ -420,4 +422,15 @@ it('closes November 2026 without changing recorded receipts or matching December
   expect(buildFinanceContext([old],[]).outstandingAt()).toBe(0);
   expect(buildFinanceContext([old,receipt],[]).receipt(receipt)).toBeUndefined();
   expect(buildFinanceContext([{...old,date:'2027-11-04'}],[]).outstandingAt()).toBe(900000);
+});
+
+it('does not silently rematch an old receipt after one of two equal advances is settled', () => {
+  const a = {id:'a',date:'2026-12-03',type:'EXPENSE',category:'Chi hộ',amount:40000};
+  const b = {...a,id:'b'};
+  const old = {...a,id:'old',date:'2026-12-05',type:'INCOME',category:'Thu nợ/Hoàn ứng'};
+  const paid = {...old,id:'paid',date:'2026-12-04',receiptParts:[{id:'a',amount:40000,advance:true}]};
+  const ledger = buildFinanceContext([a,b,old,paid]);
+  expect(ledger.receipt(old)).toBeUndefined();
+  expect(ledger.candidates(old)).toEqual([b]);
+  expect(ledger.outstandingAt()).toBe(40000);
 });

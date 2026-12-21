@@ -1,3 +1,4 @@
+import { checkReceiptRevision, conflict } from '../../logic/receiptGuard.js';
 import { doc, runTransaction, increment, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
 import {
@@ -57,6 +58,7 @@ export async function saveTransactionToFirestore({
   getDocRef,
   payload,
   receiptExpenseId,
+  receiptGuard,
   editingTransactionId,
   originalTransaction,
   isTransferCreate,
@@ -132,6 +134,7 @@ export async function saveTransactionToFirestore({
     if (next.goalId && previous?.goalId === next.goalId) {
       next.goalBalanceRevision = previous.goalBalanceRevision || '';
     }
+    await checkReceiptRevision(transaction, receiptGuard);
     if (originalRef && previousCollection !== actualCol) transaction.delete(originalRef);
     transaction.set(destinationRef, next);
     if (receiptExpenseId) {
@@ -155,20 +158,51 @@ export async function deleteTransactionFromFirestore({
   getDocRef,
   collectionName,
   documentId,
+  receiptGuard,
   transaction,
 }) {
   const settingsRef = getDocRef('settings', 'general');
   const refs = transaction.transferId
     ? (await getDocs(query(getCollectionRef(collectionName), where('transferId', '==', transaction.transferId)))).docs.map((item) => item.ref)
     : [getDocRef(collectionName, documentId)];
+  const locks = receiptGuard?.locks || [];
+  for (const lock of locks) {
+    const { sourceWallet, destinationWallet, payDate } = lock.data();
+    if (sourceWallet === destinationWallet) continue;
+    const collection = getCollectionRef('transactions_' + payDate.slice(0,7).replace('-', '_'));
+    const pair = await getDocs(query(collection, where('transferId', '==', lock.id)));
+    if (pair.size !== 2) throw conflict('Không tìm đủ hai giao dịch chuyển quỹ. Vui lòng kiểm tra sổ.');
+    refs.push(...pair.docs.map(row => row.ref));
+  }
   await runTransaction(db, async (batch) => {
     const snapshots = (await Promise.all(refs.map((ref) => batch.get(ref)))).filter((snapshot) => snapshot.exists());
     const rows = snapshots.map((snapshot) => snapshot.data());
-    const goals = await readLinkedGoals(batch, getDocRef, rows);
+    if (snapshots.length !== refs.length) throw conflict();
+    const goalRows = [...rows];
+    for (const lock of locks) {
+      const saved = (await batch.get(lock.ref)).data();
+      if (!saved || saved.amount !== lock.data().amount || saved.goalId !== lock.data().goalId) throw conflict();
+      if (saved.sourceWallet === saved.destinationWallet) {
+        goalRows.push({goalId:saved.goalId, goalDelta:saved.amount, goalBalanceRevision:saved.goalBalanceRevision || ''});
+      } else {
+        const pair = rows.filter(row => row.fundRepaymentId === lock.id && row.amount === saved.amount);
+        if (!pair.some(row => row.type === 'INCOME' && row.goalId === saved.goalId && row.goalDelta === saved.amount) ||
+            !pair.some(row => row.type === 'EXPENSE')) throw conflict();
+      }
+    }
+    const goals = await readLinkedGoals(batch, getDocRef, goalRows);
+    for (const [goalId, goal] of goals) {
+      const reversal = goalRows.reduce((sum,row) => row.goalId === goalId
+        ? sum + (readGoalBalanceLink(row,goal).goalDelta || 0) : sum, 0);
+      if (reversal > goal.amount) throw conflict('Quỹ không còn đủ tiền để hoàn tác.');
+    }
+    await checkReceiptRevision(batch, receiptGuard);
+    for (const lock of locks) batch.delete(lock.ref);
     for (const snapshot of snapshots) batch.delete(snapshot.ref);
     if (rows.some(row => row.category === 'Thu nợ/Hoàn ứng')) batch.delete(getDocRef('reimbursementLinks', documentId));
     const repaymentId = rows.find((row) => row.fundRepaymentId)?.fundRepaymentId;
-    if (repaymentId) {
+    if (repaymentId && !locks.length) {
+      batch.set(getDocRef('settings','receiptState'), {revision:increment(1)}, {merge:true});
       batch.delete(getDocRef('fundRepayments', repaymentId));
       batch.set(getDocRef('fundRepayments', 'borrow_state'), {
         latestPayment: doc(getCollectionRef('fundRepayments')).id,
@@ -176,7 +210,7 @@ export async function deleteTransactionFromFirestore({
     }
 
     applyWalletBalanceIncrements(batch, settingsRef, combineBalanceImpacts(...rows.map(getTransactionDeleteBalanceImpact)));
-    applyGoalDeltas(batch, getDocRef, rows, [], goals);
+    applyGoalDeltas(batch, getDocRef, goalRows, [], goals);
   });
   return { kind: transaction.transferId ? 'transfer_pair' : 'single' };
 }

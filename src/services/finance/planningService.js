@@ -59,12 +59,22 @@ export async function lockFundRepayment({
   sourceWallet,
   destinationWallet,
   receiptId,
+  receipt,
 }) {
   const repaymentRef = getDocRef('fundRepayments', `helped_${receiptId}`);
   return runTransaction(db, async (transaction) => {
     if ((await transaction.get(repaymentRef)).exists()) return;
+    const source = getDocRef('transactions_' + payDate.slice(0,7).replace('-', '_'), receipt.id);
+    const current = (await transaction.get(source)).data();
+    const parts = row => JSON.stringify((row.receiptParts || []).map(p => [p.id,p.advance,p.amount]));
+    if (!current || current.wallet !== receipt.wallet || current.amount !== receipt.amount ||
+        current.category !== receipt.category || current.date !== receipt.date ||
+        parts(current) !== parts(receipt)) {
+      throw new Error('Receipt changed before fund adjustment');
+    }
     const goal = (await transaction.get(getDocRef('goals', goalId))).data();
     if (!goal) throw new Error('Repayment goal no longer exists');
+    transaction.set(getDocRef('settings','receiptState'), {revision:increment(1)}, {merge:true});
     writeFundPayment(transaction, {
       getCollectionRef, getDocRef, repaymentRef, goalId, amount, debtYear, debtMonth, payDate,
       kind, sourceWallet, destinationWallet: goal.wallet || destinationWallet, createdAt: new Date().toISOString(),
@@ -80,7 +90,7 @@ function writeFundPayment(transaction, {
 }) {
   transaction.update(getDocRef('goals', goalId), { amount: increment(amount) });
   transaction.set(repaymentRef, {
-    goalId, amount, debtYear, debtMonth, payDate, kind, sourceWallet, destinationWallet, createdAt,
+    goalId, amount, debtYear, debtMonth, payDate, kind, sourceWallet, destinationWallet, createdAt, goalBalanceRevision,
   });
   if (sourceWallet === destinationWallet) return;
 

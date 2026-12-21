@@ -95,6 +95,7 @@ function SummaryCard({ label, amount, amountClass, previousDelta, samePeriodDelt
 }
 
 export default function ReportView({
+  context,
   report,
   transactions,
   selectedMonth,
@@ -145,7 +146,7 @@ export default function ReportView({
 
   const previousLabel = report ? monthTag(report.previousMonth, report.previousYear, selectedYear) : '';
   const sameLabel = report ? `so với ${monthTag(report.samePeriodMonth, report.samePeriodYear, selectedYear)}` : '';
-  const rows = selection ? transactionsForCategory(transactions, selection.type, selection.category) : [];
+  const rows = selection ? transactionsForCategory(transactions, selection.type, selection.category, context) : [];
   const flowValues = report
     ? [report.income, report.expense, report.previousIncome, report.previousExpense, report.samePeriodIncome || 0, report.samePeriodExpense || 0]
     : [];

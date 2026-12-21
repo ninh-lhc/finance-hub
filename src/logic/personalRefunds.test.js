@@ -1,3 +1,6 @@
+import { checkReceiptRevision, validateReceiptChange } from './receiptGuard.js';
+import { transactionsForCategory } from './monthReport.js';
+import { buildPeriodReport } from './periodReport.js';
 import { it, expect } from 'vitest';
 import { PERSONAL_REFUND, refundLedger, refundOptions, refundSplit, planReceipt } from './personalRefunds.js';
 import { buildFinanceContext, buildSalaryPicture } from './salaryPicture.js';
@@ -78,4 +81,31 @@ it('requires explicit partial amounts and carries only the unpaid advance forwar
   expect(refundLedger(rows).project(rows)[1].amount).toBe(800000);
   expect(refundLedger(rows).purchases.get('buy').remaining).toBe(500000);
   expect(refundLedger(rows,'mixed').purchases.get('buy').remaining).toBe(800000);
+});
+
+it('does not apply later refunds to earlier report cutoffs', () => {
+  const transactions = [purchase,receive(800000)];
+  const net = refundLedger(transactions).project(transactions);
+  const expense = to => buildPeriodReport({transactions:net,from:'2026-12-01',to}).picture.expense;
+  expect(expense('2026-12-19')).toBe(800000);
+  expect(expense('2026-12-20')).toBe(0);
+});
+it('keeps the full receipt behind a commission detail and prevents duplicate claims', () => {
+  const result = planReceipt({amount:1120000,picks},options);
+  const r = {...salary,id:'mixed',date:'2026-12-20',amount:1120000,...result.payload};
+  const rows = [advance,purchase,r];
+  const net = refundLedger(rows).project(rows);
+  expect(transactionsForCategory(net,'INCOME','Hoa hồng',buildFinanceContext(rows))).toMatchObject([{amount:20000,sourceReceipt:r}]);
+  expect(() => validateReceiptChange(rows,[],null,r)).toThrow();
+  expect(() => validateReceiptChange(rows,[],r.id,r)).not.toThrow();
+  expect(() => validateReceiptChange(rows,[],purchase.id,null)).toThrow();
+  expect(() => validateReceiptChange(rows,[],advance.id,null)).toThrow();
+});
+it('rejects a stale receipt after another device commits, even on retry', async () => {
+  let revision = 1;
+  const tx = {get:async () => ({data:()=>({revision})}),set:(_,data)=>{ revision=data.revision; }};
+  const guard = {revision:1,ref:'r'};
+  await checkReceiptRevision(tx,guard);
+  await expect(checkReceiptRevision(tx,guard)).rejects.toMatchObject({code:'receipt-conflict'});
+  expect(revision).toBe(2);
 });

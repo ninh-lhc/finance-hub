@@ -1,14 +1,16 @@
 import { expect, it, vi } from 'vitest';
-import { saveTransactionToFirestore } from './transactionService.js';
+import { deleteTransactionFromFirestore, saveTransactionToFirestore } from './transactionService.js';
 
 const { transaction, runTransaction } = vi.hoisted(() => {
-  const transaction = { get: vi.fn(), set: vi.fn(), update: vi.fn() };
+  const transaction = { get: vi.fn(), delete: vi.fn(), set: vi.fn(), update: vi.fn() };
   return { transaction, runTransaction: vi.fn((_db, write) => write(transaction)) };
 });
 
 vi.mock('../firebase/config.js', () => ({ db: {} }));
 vi.mock('firebase/firestore', () => ({
   runTransaction,
+  query: () => null, where: () => null,
+  getDocs: async () => ({size:2,docs:['out','in'].map(id=>({ref:{collection:'month',id}}))}),
   doc: collection => ({collection,id:"newReceipt"}),
   increment: (amount) => ({ increment: amount }),
 }));
@@ -58,4 +60,27 @@ it('writes one receipt, its matching link and one wallet increment atomically', 
   expect(transaction.set).toHaveBeenCalledTimes(3);
   expect(transaction.set).toHaveBeenCalledWith({collection:'reimbursementLinks',id:'newReceipt'},{receiptKey:'newReceipt',expenseKey:'bill'});
   expect(transaction.set).toHaveBeenCalledWith({collection:'settings',id:'general'},{walletBalances:{Cash:{increment:920000}}},{merge:true});
+});
+
+it.each(['Cash','Bank'])('reverses linked fund deposits once on deleting a receipt into Cash (fund in %s)', async destinationWallet => {
+  vi.clearAllMocks();
+  const getDocRef = (collection,id) => ({collection,id});
+  const repayment = {goalId:'goal',sourceWallet:'Cash',destinationWallet,amount:300,payDate:'2026-12-01'};
+  const lock = {id:'helped_r_goal',ref:getDocRef('fundRepayments','helped_r_goal'),data:()=>repayment};
+  const transfer = {fundRepaymentId:lock.id,amount:300};
+  const data = {
+    r:{category:'Thu nợ/Hoàn ứng',wallet:'Cash',amount:320,type:'INCOME'},
+    out:{...transfer,type:'EXPENSE',wallet:'Cash'},
+    in:{...transfer,type:'INCOME',wallet:'Bank',goalId:'goal',goalDelta:300},
+    goal:{amount:500},helped_r_goal:repayment,state:{revision:4},
+  };
+  transaction.get.mockImplementation(async ref => ({ref,exists:()=>!!data[ref.id],data:()=>data[ref.id]}));
+  await deleteTransactionFromFirestore({getDocRef,getCollectionRef:name=>name,collectionName:'month',
+    documentId:'r',transaction:data.r,receiptGuard:{ref:getDocRef('settings','state'),revision:4,locks:[lock]}});
+  expect(transaction.delete).toHaveBeenCalledWith(lock.ref);
+  expect(transaction.update).toHaveBeenCalledTimes(1);
+  expect(transaction.update).toHaveBeenCalledWith(getDocRef('goals','goal'),{amount:{increment:-300}});
+  const walletBalances = destinationWallet === 'Cash'
+    ? {Cash:{increment:-320}} : {Cash:{increment:-20},Bank:{increment:-300}};
+  expect(transaction.set).toHaveBeenCalledWith(getDocRef('settings','general'),{walletBalances},{merge:true});
 });

@@ -3,7 +3,7 @@ import {
   expenseByCategory,
   previousPeriod,
 } from './monthComparison.js';
-import { personalIncomeEntry, isSalaryExpense, isSalaryIncome, buildSalaryPicture, repaymentTotal } from './salaryPicture.js';
+import { personalIncomeEntry, isSalaryExpense, buildSalaryPicture, repaymentTotal } from './salaryPicture.js';
 
 const INCOME_DROP_PERCENT = 15;
 const EXPENSE_JUMP_PERCENT = 25;
@@ -22,10 +22,12 @@ export function incomeByCategory(transactions, context) {
   return totals;
 }
 
-export function transactionsForCategory(transactions, type, category) {
-  const counted = type === 'INCOME' ? isSalaryIncome : isSalaryExpense;
-  return (transactions || [])
-    .filter((transaction) => counted(transaction) && (transaction.category || 'Khác') === category)
+export function transactionsForCategory(transactions, type, category, context) {
+  const rows = type === 'INCOME'
+    ? (transactions || []).map(row => personalIncomeEntry(row, context)).filter(Boolean)
+    : (transactions || []).filter(isSalaryExpense);
+  return rows
+    .filter((transaction) => (transaction.category || 'Khác') === category)
     .sort((left, right) => String(right.date || '').localeCompare(String(left.date || ''))
       || Number(right.amount || 0) - Number(left.amount || 0));
 }
