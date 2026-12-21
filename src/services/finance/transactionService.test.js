@@ -16,7 +16,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 it('calculates an edit from the current stored row when the editing device has an older amount', async () => {
-  const original = { type: 'EXPENSE', wallet: 'Cash', date: '2026-11-01', amount: 100 };
+  const original = { type: 'EXPENSE', wallet: 'Cash', date: '2026-12-01', amount: 100 };
   transaction.get.mockResolvedValue({ data: () => ({ ...original, amount: 120 }) });
   await saveTransactionToFirestore({
     getDocRef: (collection, id) => ({ collection, id }),
@@ -33,7 +33,7 @@ it('calculates an edit from the current stored row when the editing device has a
 
 it('keeps a pre-reset fund link for reporting when correcting the recorded amount', async () => {
   transaction.update.mockClear();
-  const original = { type: 'EXPENSE', wallet: 'Cash', date: '2026-11-01', amount: 100, goalId: 'goal', goalDelta: -100 };
+  const original = { type: 'EXPENSE', wallet: 'Cash', date: '2026-12-01', amount: 100, goalId: 'goal', goalDelta: -100 };
   transaction.get.mockImplementation(async ({ collection }) => collection === 'goals'
     ? { exists: () => true, data: () => ({ amount: 20, balanceRevision: 'reset' }) }
     : { data: () => original });
@@ -45,7 +45,7 @@ it('keeps a pre-reset fund link for reporting when correcting the recorded amoun
   });
   expect(transaction.update).not.toHaveBeenCalled();
   expect(transaction.set).toHaveBeenCalledWith(
-    { collection: 'transactions_2026_11', id: 'receipt' },
+    { collection: 'transactions_2026_12', id: 'receipt' },
     expect.objectContaining({ amount: 90, goalId: 'goal', goalDelta: -90, goalBalanceRevision: '' }),
   );
 });
@@ -83,4 +83,15 @@ it.each(['Cash','Bank'])('reverses linked fund deposits once on deleting a recei
   const walletBalances = destinationWallet === 'Cash'
     ? {Cash:{increment:-320}} : {Cash:{increment:-20},Bank:{increment:-300}};
   expect(transaction.set).toHaveBeenCalledWith(getDocRef('settings','general'),{walletBalances},{merge:true});
+});
+
+it('protects November 2026 against creates, backdating, moving out and deleting', async () => {
+  vi.clearAllMocks();
+  const archived = {date:'2026-11-30',type:'EXPENSE',amount:100};
+  const current = {...archived,date:'2026-12-01'};
+  for (const [payload,originalTransaction] of [[archived,null],[archived,current],[current,archived]]) {
+    await expect(saveTransactionToFirestore({payload,originalTransaction})).rejects.toMatchObject({code:'archive'});
+  }
+  await expect(deleteTransactionFromFirestore({getDocRef:vi.fn(),collectionName:'transactions_2026_11',transaction:archived})).rejects.toMatchObject({code:'archive'});
+  expect(runTransaction).not.toHaveBeenCalled();
 });

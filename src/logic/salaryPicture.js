@@ -1,3 +1,4 @@
+import { isArchive, usesCurrentRules } from './ledgerPeriod.js';
 import utils from '../utils/format.js';
 import { isCountedExpense, isCountedIncome } from './monthComparison.js';
 
@@ -195,7 +196,7 @@ export function buildSalaryPicture({ transactions = [], goals = [], repaid = 0, 
 
 // November 2026 was settled before item-by-item tracking started.
 // Retain historical amounts without creating wallet movements or new debts.
-export const isClosedAdvanceMonth = row => row?.date?.slice(0, 7) === '2026-11';
+export const isClosedAdvanceMonth = row => isArchive(row?.date);
 
 export function splitReceipt(amount, remaining) {
   const received = Math.max(0, Number(amount) || 0);
@@ -255,12 +256,13 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
       continue;
     }
     const linkedExpense = links.get(receiptKey);
-    const candidates = open.filter((item) => item.remaining > 0);
+    const candidates = open.filter(item => item.remaining > 0 && usesCurrentRules(item.transaction.date) === usesCurrentRules(transaction.date));
     // Capture the open advances before this receipt or later same-day receipts pay them.
     choices.set(receiptKey, candidates.map((item) => item.transaction));
     // Equal amounts alone are not evidence that a payment belongs to an advance.
-    if (!linkedExpense) continue;
-    const toSettle = candidates.filter(item => transactionKey(item.transaction) === linkedExpense);
+    const legacyMatches = !usesCurrentRules(transaction.date) ? candidates.filter(item => item.remaining === amount) : [];
+    const toSettle = linkedExpense ? candidates.filter(item => transactionKey(item.transaction) === linkedExpense)
+      : legacyMatches.length === 1 ? legacyMatches : [];
     if (!toSettle.length) continue;
     let remainder = amount;
     const allocations = [];

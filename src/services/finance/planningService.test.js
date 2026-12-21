@@ -37,7 +37,7 @@ describe('lockMonthlyFundRepayment', () => {
     getCollectionRef: (name) => name,
     getDocRef: (collection, id) => ({ collection, id }),
     plan: [{ goalId: 'emergency', amount: 300, debtYear: 2026, debtMonth: 8 }],
-    payDate: '2026-11-01',
+    payDate: '2026-12-01',
     sourceWallet: 'Salary',
   };
 
@@ -50,13 +50,13 @@ describe('lockMonthlyFundRepayment', () => {
 
     expect(transaction.update).toHaveBeenCalledWith({ collection: 'goals', id: 'emergency' }, { amount: { increment: 300 } });
     expect(transaction.set).toHaveBeenCalledWith(
-      { collection: 'fundRepayments', id: 'borrow_2026-11' },
+      { collection: 'fundRepayments', id: 'borrow_2026-12' },
       expect.objectContaining({ amount: 300, sourceWallet: 'Salary', destinationWallet: 'Reserve' }),
     );
     for (const [type, wallet] of [['EXPENSE', 'Salary'], ['INCOME', 'Reserve']]) {
       expect(transaction.set).toHaveBeenCalledWith(
-        expect.objectContaining({ collection: 'transactions_2026_11' }),
-        expect.objectContaining({ type, wallet, amount: 300, fundRepaymentId: 'borrow_2026-11' }),
+        expect.objectContaining({ collection: 'transactions_2026_12' }),
+        expect.objectContaining({ type, wallet, amount: 300, fundRepaymentId: 'borrow_2026-12' }),
       );
     }
     expect(transaction.set).toHaveBeenCalledWith(

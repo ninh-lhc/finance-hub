@@ -1,3 +1,4 @@
+import { requireWritable } from '../../logic/ledgerPeriod.js';
 import { addDoc, updateDoc, deleteDoc, doc, increment, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
 import { isEmergencyGoal } from '../../logic/salaryPicture.js';
@@ -61,6 +62,7 @@ export async function lockFundRepayment({
   receiptId,
   receipt,
 }) {
+  requireWritable(payDate);
   const repaymentRef = getDocRef('fundRepayments', `helped_${receiptId}`);
   return runTransaction(db, async (transaction) => {
     if ((await transaction.get(repaymentRef)).exists()) return;
@@ -109,6 +111,7 @@ function writeFundPayment(transaction, {
 }
 
 export async function lockMonthlyFundRepayment({ getCollectionRef, getDocRef, plan, payDate, repaymentVersion, sourceWallet }) {
+  requireWritable(payDate);
   const monthlyRef = getDocRef('fundRepayments', `borrow_${payDate.slice(0, 7)}`);
   const stateRef = getDocRef('fundRepayments', 'borrow_state');
   const createdAt = new Date().toISOString();

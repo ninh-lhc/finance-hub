@@ -1,3 +1,4 @@
+import { requireWritable, usesCurrentRules } from './ledgerPeriod.js';
 import { buildFinanceContext, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 import { planReceipt, refundLedger } from './personalRefunds.js';
 
@@ -8,6 +9,7 @@ export function conflict(message = 'Sổ đã thay đổi. Hãy kiểm tra lại
 // Recheck against all payments, including payments dated after a backdated edit.
 export function validateReceiptChange(rows, links, id, next, manualTarget) {
   const original = id && rows.find(row => row.id === id);
+  requireWritable(original?.date, next?.date);
   if (id && !original) throw conflict();
   const others = rows.filter(row => row.id !== id);
   const context = buildFinanceContext(others, [], links);
@@ -34,6 +36,7 @@ export function validateReceiptChange(rows, links, id, next, manualTarget) {
   }
   if (!next?.receiptParts?.length) return;
   const options = [...advances, ...refunds.purchases.values()].filter(item =>
+    usesCurrentRules(item.transaction.date) && usesCurrentRules(next.date) &&
     item.remaining > 0 && item.transaction.date <= next.date);
   const plan = planReceipt({amount:next.amount, picks:next.receiptParts}, options);
   if (!plan.valid || plan.extra !== next.refundExtra || plan.payload.category !== next.category ||

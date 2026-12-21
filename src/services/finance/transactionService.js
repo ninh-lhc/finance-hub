@@ -1,3 +1,4 @@
+import { requireWritable } from '../../logic/ledgerPeriod.js';
 import { checkReceiptRevision, conflict } from '../../logic/receiptGuard.js';
 import { doc, runTransaction, increment, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
@@ -68,6 +69,7 @@ export async function saveTransactionToFirestore({
   transferGoalOut,
   transferGoalIn,
 }) {
+  requireWritable(payload.date, originalTransaction?.date);
   const [y, m] = payload.date.split('-');
   const actualCol = `transactions_${y}_${m}`;
   const settingsRef = getDocRef('settings', 'general');
@@ -162,12 +164,14 @@ export async function deleteTransactionFromFirestore({
   transaction,
 }) {
   const settingsRef = getDocRef('settings', 'general');
+  requireWritable(transaction.date, collectionName.replace('transactions_', '').replace('_', '-'));
   const refs = transaction.transferId
     ? (await getDocs(query(getCollectionRef(collectionName), where('transferId', '==', transaction.transferId)))).docs.map((item) => item.ref)
     : [getDocRef(collectionName, documentId)];
   const locks = receiptGuard?.locks || [];
   for (const lock of locks) {
     const { sourceWallet, destinationWallet, payDate } = lock.data();
+    requireWritable(payDate);
     if (sourceWallet === destinationWallet) continue;
     const collection = getCollectionRef('transactions_' + payDate.slice(0,7).replace('-', '_'));
     const pair = await getDocs(query(collection, where('transferId', '==', lock.id)));
@@ -177,6 +181,7 @@ export async function deleteTransactionFromFirestore({
   await runTransaction(db, async (batch) => {
     const snapshots = (await Promise.all(refs.map((ref) => batch.get(ref)))).filter((snapshot) => snapshot.exists());
     const rows = snapshots.map((snapshot) => snapshot.data());
+    requireWritable(...rows.map(row => row.date));
     if (snapshots.length !== refs.length) throw conflict();
     const goalRows = [...rows];
     for (const lock of locks) {

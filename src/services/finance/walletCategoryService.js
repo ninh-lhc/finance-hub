@@ -1,3 +1,4 @@
+import { requireWritable } from '../../logic/ledgerPeriod.js';
 import { getDocs, setDoc, writeBatch, increment, deleteField } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
 import { encodeJarSettings, matchJar } from '../../logic/sixJars.js';
@@ -66,6 +67,7 @@ export async function saveWalletToFirestore({
             nextWalletName: cleanName,
           });
           if (patch) {
+            requireWritable(docSnap.data().date);
             batch.update(docSnap.ref, patch);
           }
         });
@@ -146,6 +148,7 @@ export async function saveCategoryToFirestore({
             categoryType,
           });
           if (patch) {
+            requireWritable(docSnap.data().date);
             batch.update(docSnap.ref, patch);
           }
         });

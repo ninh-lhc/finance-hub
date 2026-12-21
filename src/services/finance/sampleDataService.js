@@ -44,7 +44,7 @@ export async function clearSampleDataFromFirestore({
   getDocRef,
   currentYear = new Date().getFullYear(),
 }) {
-  const collectionIds = getClearSampleScanCollectionIds(currentYear);
+  const collectionIds = getClearSampleScanCollectionIds(currentYear).filter(id => id !== 'transactions_2026_11');
   const allSnaps = await Promise.all(
     collectionIds.map((id) => getDocs(getCollectionRef(id))),
   );

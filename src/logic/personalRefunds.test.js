@@ -9,7 +9,7 @@ import { calculateWalletBalances } from './balanceMaintenance.js';
 
 const salary = {id:'salary', type:'INCOME', amount:5000000, wallet:'Bank', category:'Lương', date:'2026-12-02'};
 const purchase = {id:'buy', type:'EXPENSE', amount:800000, wallet:'Bank', category:'Mua sắm', date:'2026-12-10'};
-it('offers purchases from December 2026 onward across months and preserves legacy edits', () => {
+it('offers purchases from December 2026 onward across months and excludes archived purchases even on edit', () => {
   const old = {...purchase,id:'old',date:'2026-11-30'};
   const first = {...purchase,id:'first',date:'2026-12-01'};
   const ledger = refundLedger([old,first,purchase]);
@@ -17,7 +17,7 @@ it('offers purchases from December 2026 onward across months and preserves legac
   expect(ids('2026-11-30')).toEqual([]);
   expect(ids('2026-12-01')).toEqual(['first']);
   expect(ids('2027-01-01')).toEqual(['first','buy']);
-  expect(ids('2026-12-01',{refundFor:'old'})).toEqual(['old','first']);
+  expect(ids('2026-12-01',{refundFor:'old'})).toEqual(['first']);
 });
 function receive(amount, remaining = 800000, date = '2026-12-20', id='refund') {
   const {principal, extra} = refundSplit(amount,remaining);
@@ -108,4 +108,14 @@ it('rejects a stale receipt after another device commits, even on retry', async 
   await checkReceiptRevision(tx,guard);
   await expect(checkReceiptRevision(tx,guard)).rejects.toMatchObject({code:'receipt-conflict'});
   expect(revision).toBe(2);
+});
+
+it('keeps November for comparison and prevents December receipts from consuming archived expenses', () => {
+  const old = {...purchase, date:'2026-11-30'};
+  const oldAdvance = {...advance, date:'2026-11-30'};
+  const receipt = {...salary, id:'r', date:'2026-12-01', amount:1100000, ...planReceipt({amount:1100000,picks},options).payload};
+  expect(() => validateReceiptChange([old,oldAdvance], [], null, receipt)).toThrow();
+  expect(buildFinanceContext([oldAdvance]).advances()).toEqual([]);
+  expect(buildSalaryPicture({transactions:[old,oldAdvance]}).expense).toBe(800000);
+  expect(() => validateReceiptChange([purchase,advance], [], null, {...receipt,date:'2026-12-10'})).not.toThrow();
 });

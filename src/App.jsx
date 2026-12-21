@@ -1,3 +1,4 @@
+import { ARCHIVE_MESSAGE, isArchive, usesCurrentRules } from './logic/ledgerPeriod.js';
 import { validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
 import { PERSONAL_REFUND, refundLedger, refundOptions, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
@@ -354,6 +355,7 @@ export default function App() {
   }
 
   function reportWriteError(error, fallback) {
+    if (error.code === 'archive') return showToast(ARCHIVE_MESSAGE, 'warning');
     if (error.code === 'receipt-conflict') {
       setAnnualRefreshTick(v => v + 1);
       showToast(error.message, 'warning');
@@ -375,12 +377,13 @@ export default function App() {
     const date = formData.date || todayKey;
     const rows = history.flatMap(entry => entry.transactions).filter(row => row.id !== editingTxId);
     const ledger = editingTxId ? refundLedger(rows) : refunds;
-    const advances = date.slice(0,7) === '2026-11' ? [] :
-      buildFinanceContext(rows, goals, reimbursementLinks).advances();
-    return [...advances, ...refundOptions(ledger, date, formData.originalTx)]
+    if (!usesCurrentRules(date)) return [];
+    const advances =
+      buildFinanceContext(rows, goals, reimbursementLinks).advances().filter(item => usesCurrentRules(item.transaction.date));
+    return [...advances, ...refundOptions(ledger, date)]
       .filter(item => item.remaining > 0 && item.transaction.id && item.transaction.date <= date)
       .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
-  }, [history, refunds, isRefund, showModal, isReceipt, formData.date, formData.originalTx, todayKey, editingTxId, goals, reimbursementLinks]);
+  }, [history, refunds, isRefund, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
   const receiptPlan = planReceipt(formData, receiptOptions);
   const linkedAdvance = id => id && financeContext?.advances().find(item => item.transaction.id === id && item.received > 0);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
@@ -423,8 +426,9 @@ export default function App() {
       }),
     [reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
+  const selectedPeriod = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-01';
   const sixJarPlan = useMemo(() => {
-    if (!sixJars || !history || !transactionsReady) return null;
+    if (!usesCurrentRules(selectedPeriod) || !sixJars || !history || !transactionsReady) return null;
     const plan = buildJarHistory({
       settings: sixJars, transactions, history, goals, repayments: fundRepayments,
       wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount,
@@ -439,7 +443,7 @@ export default function App() {
       if (plan.ready) plan.jarDifference = plan.remainingTotal - coreLogic.spendableBal;
     }
     return plan;
-  }, [wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
+  }, [selectedPeriod, wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
@@ -621,6 +625,7 @@ export default function App() {
 
     saveTransaction: async () => {
       if (!user || saveTransactionLock.current) return;
+      if (modalType === 'TRANSACTION' && isArchive(formData.date)) return showToast(ARCHIVE_MESSAGE, 'warning');
       if ((isRefund || isReceipt) && !receiptPlan.valid) {
         showToast('Kiểm tra lại các khoản đã chọn và số tiền phân bổ.', 'warning');
         return;
@@ -785,6 +790,7 @@ export default function App() {
     
     deleteItem: async (col, id, txObj) => {
       if (isProcessing) return;
+      if (col === 'transactions' && isArchive(txObj?.date)) return showToast(ARCHIVE_MESSAGE, 'warning');
       const item = col === 'budgets'
         ? (budgets || []).find((entry) => entry.id === id)
         : col === 'goals'
@@ -941,6 +947,10 @@ export default function App() {
               return;
             }
 
+            if (parsed.rows.some(row => isArchive(row.data.date)) || parsed.ledgerRepayments.some(row => isArchive(row.payDate))) {
+              showToast('Chưa nhập tệp. Hãy bỏ các dòng tháng 11/2026 vì tháng này chỉ để đối chiếu.', 'warning');
+              return;
+            }
             const collectionNames = [...new Set(parsed.rows.map((row) => row.col))];
             const existingSnaps = await Promise.all(
               collectionNames.map((name) => getDocs(getCollectionRef(name))),
@@ -1026,6 +1036,7 @@ export default function App() {
 
   const handleEditTransaction = (entry) => {
     const tx = entry.sourceReceipt || entry;
+    if (isArchive(tx.date)) return showToast(ARCHIVE_MESSAGE, 'warning');
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
@@ -1209,6 +1220,11 @@ export default function App() {
       {/* --- MAIN CONTENT --- */}
       <main className="max-w-[1400px] mx-auto p-4 md:p-8 space-y-6 pb-24 lg:pb-8 overflow-x-hidden">
          {/* --- DASHBOARD TAB --- */}
+         {isArchive(selectedPeriod) && ['dashboard','transactions','report'].includes(activeTab) && (
+           <p role="status" className="rounded-2xl bg-[#F4F7FE] p-4 text-sm font-semibold text-[#2B3674]">
+             Tháng 11/2026 · Chỉ xem và đối chiếu. Quy tắc mới áp dụng từ 01/12/2026.
+           </p>
+         )}
          {activeTab === 'dashboard' && (
             <DashboardView
               advances={financeContext?.advances(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-31') || []}
@@ -1241,7 +1257,7 @@ export default function App() {
               generateDashboardAdvice={generateDashboardAdvice}
               monthComparison={monthComparison}
               comparisonReady={comparisonReady}
-              sixJarsPanel={user ? (
+              sixJarsPanel={user && usesCurrentRules(selectedPeriod) ? (
                 <SixJarsPanel
                   key={syncCode || user.uid}
                   settings={sixJars}
@@ -1396,9 +1412,9 @@ export default function App() {
               categories={categories}
               goals={goals}
               logic={logic}
-              handleSaveWallet={handleSaveWallet}
+              handleSaveWallet={() => handleSaveWallet().catch(error => reportWriteError(error, 'Không thể lưu ví.'))}
               handleDeleteWallet={handleDeleteWallet}
-              handleSaveCategory={handleSaveCategory}
+              handleSaveCategory={() => handleSaveCategory().catch(error => reportWriteError(error, 'Không thể lưu danh mục.'))}
               handleDeleteCategory={handleDeleteCategory}
               handleSaveGoal={handleSaveGoal}
               resetWalletBalance={resetWalletBalance}

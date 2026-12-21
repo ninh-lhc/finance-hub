@@ -1,14 +1,15 @@
+import { usesCurrentRules } from './ledgerPeriod.js';
 import { isSalaryExpense, REFUND, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 
 export const PERSONAL_REFUND = 'Hoàn chi cá nhân';
 export const EXTRA_INCOME = 'Thu nhập bổ sung';
 
-// Limit new links only. Existing receipts still need their original purchases when edited.
-export function refundOptions(ledger, date, original) {
-  const linked = new Set([original?.refundFor, ...(original?.receiptParts || []).map(line => line.id)]);
+// Historical receipts remain in the ledger, never in the new picker.
+export function refundOptions(ledger, date) {
+  if (!usesCurrentRules(date)) return [];
   return [...ledger.purchases.values()].filter(({transaction, remaining}) =>
     remaining > 0 && transaction.date <= date &&
-    (transaction.date >= '2026-12-01' || linked.has(transaction.id)));
+    usesCurrentRules(transaction.date));
 }
 
 export function eligiblePurchase(row) {
