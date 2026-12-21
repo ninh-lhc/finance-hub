@@ -4,7 +4,7 @@ import { decodeJarSettings, withJarCategories } from '../logic/sixJars.js';
 
 export default function useFinanceSettings({ user, getDocRef, syncCode }) {
   const [categories, setCategories] = useState({
-    INCOME: ['Lương', 'Thưởng', 'Đầu tư', 'Số dư đầu kỳ', 'Thu nợ/Hoàn ứng', 'Thu hộ', 'Hoa hồng', 'Hoàn tiền mua hàng'],
+    INCOME: ['Lương', 'Thưởng', 'Đầu tư', 'Số dư đầu kỳ', 'Thu nợ/Hoàn ứng', 'Thu hộ', 'Hoa hồng', 'Hoàn chi cá nhân', 'Hoàn tiền mua hàng'],
     EXPENSE: ['Ăn uống', 'Di chuyển', 'Mua sắm', 'Giải trí', 'Hóa đơn', 'Chi hộ', 'Trả tiền thu hộ']
   });
   const [wallets, setWallets] = useState(['Tiền mặt', 'Ví ngân hàng', 'Thẻ tín dụng']);
@@ -23,7 +23,7 @@ export default function useFinanceSettings({ user, getDocRef, syncCode }) {
         setJarConfig({ source: getDocRef, settings: decodeJarSettings(data?.sixJars, expenses) });
         if (docSnap.exists()) {
           if (stored) setCategories({ ...stored,
-            INCOME: [...new Set([...(stored.INCOME || []), 'Thu nợ/Hoàn ứng', 'Thu hộ', 'Hoa hồng', 'Hoàn tiền mua hàng'])],
+            INCOME: [...new Set([...(stored.INCOME || []), 'Thu nợ/Hoàn ứng', 'Thu hộ', 'Hoa hồng', 'Hoàn chi cá nhân', 'Hoàn tiền mua hàng'])],
             EXPENSE: [...new Set([...(expenses || []), 'Chi hộ', 'Trả tiền thu hộ'])],
           });
           if (data.wallets) setWallets(data.wallets);

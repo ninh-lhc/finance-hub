@@ -1,3 +1,4 @@
+import { PERSONAL_REFUND, EXTRA_INCOME, refundLedger } from './personalRefunds.js';
 import { isSalary } from './salaryPeriods.js';
 import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
@@ -135,7 +136,7 @@ function splitBalance(pool) {
 }
 
 // Reverse only recorded movements. A balance edit is not a new income.
-function cashFlow(rows, wallets, goals) {
+function cashFlow(rows, wallets, goals, refunds) {
   const active = wallets && new Set(wallets);
   const funds = new Map((goals || []).filter(g => !active || active.has(g.wallet)).map(g => [g.id, g]));
   const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0,
@@ -152,6 +153,13 @@ function cashFlow(rows, wallets, goals) {
     flow.net += value;
     if (row.transferId || ['Chuyển khoản đi', 'Chuyển khoản đến'].includes(row.category)) flow.transfers += value;
     else if (row.category === 'Số dư đầu kỳ' && value > 0) flow.initial += value;
+    else if (row.category === PERSONAL_REFUND && value > 0) {
+      const part = refunds?.parts.get(row.id);
+      const extra = part?.extra || 0;
+      if (part?.sameMonth) flow.paid -= part.principal;
+      flow.refunds += value - extra - (part?.sameMonth ? part.principal : 0);
+      if (extra) flow.receipts.push({ ...row, category: EXTRA_INCOME, amount: extra });
+    }
     else if (row.category === REFUND && value > 0) flow.refunds += value;
     else if (row.category === COLLECTION && value > 0) continue;
     else if (row.category === REMITTANCE && value < 0) continue;
@@ -170,13 +178,14 @@ function cashFlow(rows, wallets, goals) {
   return flow;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0 }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, refunds = refundLedger(transactions) }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
-  const childPaid = transactions.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
+  const netRows = refunds.project(transactions);
+  const childPaid = netRows.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
   const repaid = buildSalaryPicture({ transactions, goals, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
-  const actual = jarSpending(transactions, goals, assignments, settings.childCategory);
+  const actual = jarSpending(netRows, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
-  const flow = cashFlow(transactions, wallets, goals);
+  const flow = cashFlow(transactions, wallets, goals, refunds);
   const ready = flow.salary > 0;
   const movement = heldAt(transactions);
   const held = Math.max(0, heldBefore + movement);
@@ -189,7 +198,7 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   flow.otherPaid = flow.outside - childPaid - flow.advances;
   const pool = ready ? Math.max(0, available + spent) : 0;
   const limits = splitBalance(pool);
-  const previous = jarSpending(previousTransactions, goals, assignments, settings.childCategory);
+  const previous = jarSpending(refunds.project(previousTransactions), goals, assignments, settings.childCategory);
   const mappedPrevious = SIX_JARS.reduce((sum, { id }) => sum + (previous.get(id) || 0), 0);
   const jars = SIX_JARS.map(({ id, label, weight }, i) => ({
     id, label, weight, lastSpent: previous.get(id) || 0,
@@ -226,6 +235,7 @@ export function buildJarHistory({ history, ...options }) {
   const earlier = history.filter(entry => entry.period < current).flatMap(entry => entry.transactions);
   const plan = buildSixJarPlan({
     heldBefore: heldAt(earlier),
+    refunds: refundLedger([...earlier, ...options.transactions]),
     ...options, walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
     previousTransactions: byMonth.get(previous),
   });

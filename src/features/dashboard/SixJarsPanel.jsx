@@ -175,7 +175,7 @@ function BudgetOverview({ plan }) {
             const rows = flow.receipts.filter(test);
             return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
           })}
-          {!!flow.refunds && line('Hoàn tiền mua hàng', flow.refunds)}
+          {!!flow.refunds && line('Tiền hoàn chưa trừ vào chi tháng này', flow.refunds)}
           {receiptList('Thu nợ / hoàn ứng', flow.recoveries, flow.recovered)}
           {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
           {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}

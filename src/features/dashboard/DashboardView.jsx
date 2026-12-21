@@ -685,7 +685,7 @@ export default function DashboardView(props) {
                   <ChevronLeft size={14} /> QUAY LẠI ({selectedWalletDetail})
                 </button>
                 <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar space-y-2">
-                  {logic.monthData.filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').map((item) => (
+                  {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').map((item) => (
                     <div key={item.id} className="border border-gray-50 rounded-xl bg-[#F8F9FA] p-3 flex justify-between items-center">
                       <div className="truncate pr-2">
                         <p className="text-[10px] font-black text-[#1B2559] uppercase truncate">{item.note || item.category}</p>
@@ -694,7 +694,7 @@ export default function DashboardView(props) {
                       <span className="text-[10px] font-black text-[#05CD99]">+{utils.formatVND(item.amount)}</span>
                     </div>
                   ))}
-                  {logic.monthData.filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').length === 0 && (
+                  {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').length === 0 && (
                     <div className="text-center text-[9px] text-gray-400 font-bold mt-10">THÁNG NÀY KHÔNG CÓ THU NHẬP VÀO VÍ NÀY</div>
                   )}
                 </div>
@@ -749,7 +749,7 @@ export default function DashboardView(props) {
                 <p className="text-sm font-black text-gray-300 mt-1 tabular-nums">0</p>
               </div>
             ) : (
-              logic.monthData.slice(0, 4).map((item) => (
+              (logic.grossRows || logic.monthData).slice(0, 4).map((item) => (
                 <div key={item.id} onClick={() => handleEditTransaction(item)} className="flex items-center justify-between p-3 border border-gray-50 rounded-2xl bg-[#F8F9FA] hover:bg-white hover:shadow-sm transition-all cursor-pointer min-h-11">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-[14px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${logic.getCategoryColor(item.category)}15`, color: logic.getCategoryColor(item.category) }}>

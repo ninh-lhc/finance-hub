@@ -107,7 +107,7 @@ export function heldAt(rows, through = '9999-12-31') {
 }
 
 export function isSalaryIncome(row) {
-  return isCountedIncome(row) && ![PASS_THROUGH_INCOME, COLLECTION, REFUND].includes(row.category);
+  return isCountedIncome(row) && ![PASS_THROUGH_INCOME, COLLECTION, REFUND, 'Hoàn chi cá nhân'].includes(row.category);
 }
 
 export function isSalaryExpense(transaction) {

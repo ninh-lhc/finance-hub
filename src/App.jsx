@@ -1,4 +1,5 @@
-﻿import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { PERSONAL_REFUND, refundLedger, refundSplit } from './logic/personalRefunds.js';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
   collection, addDoc, doc, deleteDoc, updateDoc, setDoc, getDoc, getDocs, writeBatch, increment, runTransaction
 } from 'firebase/firestore';
@@ -338,14 +339,24 @@ export default function App() {
     ? buildFinanceContext(history.flatMap((entry) => entry.transactions), goals, reimbursementLinks)
     : undefined, [history, goals, reimbursementLinks]);
   const todayKey = utils.getLocalYMD();
+  const isRefund = formData.type === 'INCOME' && formData.category === PERSONAL_REFUND;
+  const refunds = useMemo(() => refundLedger(history?.flatMap(entry => entry.transactions) || transactions), [history, transactions]);
+  const reportRows = useMemo(() => refunds.project(transactions), [refunds, transactions]);
+  const reportYear = useMemo(() => refunds.project(annualTransactions), [refunds, annualTransactions]);
+  const reportBoundary = useMemo(() => refunds.project(previousBoundaryTransactions), [refunds, previousBoundaryTransactions]);
   const isReceipt = !isClosedAdvanceMonth(formData) && formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
   const receiptOptions = useMemo(() => {
-    if (!showModal || !isReceipt || !history) return [];
+    if (!showModal || (!isReceipt && !isRefund) || !history) return [];
     const date = formData.date || todayKey;
+    if (isRefund) {
+      const ledger = editingTxId ? refundLedger(history.flatMap(entry => entry.transactions), editingTxId) : refunds;
+      return [...ledger.purchases.values()].filter(item => item.remaining > 0 && item.transaction.date <= date)
+        .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
+    }
     const rows = history.flatMap(entry => entry.transactions).filter(row => row.id !== editingTxId && row.date <= date);
     return buildFinanceContext(rows, goals, reimbursementLinks).advances(date)
       .filter(item => item.remaining > 0 && item.transaction.id);
-  }, [history, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
+  }, [history, refunds, isRefund, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
   const selectedAdvance = receiptOptions.find(item => item.transaction.id === formData.receiptExpenseId);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
     history, goals, repayments: fundRepayments, through: todayKey,
@@ -371,9 +382,9 @@ export default function App() {
   const coreLogic = useMemo(
     () =>
       deriveFinanceLogic({
-        transactions,
-        annualTransactions,
-        boundaryTransactions: previousBoundaryTransactions,
+        transactions: reportRows,
+        annualTransactions: reportYear,
+        boundaryTransactions: reportBoundary,
         walletBalances,
         selectedMonth,
         selectedYear,
@@ -385,7 +396,7 @@ export default function App() {
         outstandingBorrow,
         context: financeContext,
       }),
-    [transactions, annualTransactions, previousBoundaryTransactions, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
+    [reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
   const sixJarPlan = useMemo(() => {
     if (!sixJars || !history || !transactionsReady) return null;
@@ -408,12 +419,12 @@ export default function App() {
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
     const previousTransactions = selectedMonth === 0
-      ? previousBoundaryTransactions
-      : filterByYearMonth(annualTransactions, previous.year, previous.month);
+      ? reportBoundary
+      : filterByYearMonth(reportYear, previous.year, previous.month);
     return buildMonthComparison({
-      currentTransactions: transactions,
+      currentTransactions: reportRows,
       previousTransactions,
-      yearTransactions: annualTransactions,
+      yearTransactions: reportYear,
       selectedYear,
       selectedMonth,
       ready: comparisonReady,
@@ -424,9 +435,9 @@ export default function App() {
       salaryHistory: history?.flatMap(({ transactions: rows }) => rows),
     });
   }, [
-    transactions,
-    annualTransactions,
-    previousBoundaryTransactions,
+    reportRows,
+    reportYear,
+    reportBoundary,
     selectedYear,
     selectedMonth,
     comparisonReady,
@@ -440,12 +451,12 @@ export default function App() {
   const monthReport = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
     const previousTransactions = selectedMonth === 0
-      ? previousBoundaryTransactions
-      : filterByYearMonth(annualTransactions, previous.year, previous.month);
+      ? reportBoundary
+      : filterByYearMonth(reportYear, previous.year, previous.month);
     return buildMonthReport({
-      currentTransactions: transactions,
+      currentTransactions: reportRows,
       previousTransactions,
-      samePeriodTransactions: samePeriodReady ? samePeriodTransactions : [],
+      samePeriodTransactions: samePeriodReady ? refunds.project(samePeriodTransactions) : [],
       selectedYear,
       selectedMonth,
       ready: comparisonReady,
@@ -455,12 +466,12 @@ export default function App() {
       context: financeContext,
     });
   }, [
-    transactions,
-    annualTransactions,
-    previousBoundaryTransactions,
+    reportRows,
+    reportYear,
+    reportBoundary,
     goals,
     fundRepayments,
-    samePeriodTransactions,
+    refunds, samePeriodTransactions,
     selectedYear,
     selectedMonth,
     comparisonReady,
@@ -480,7 +491,7 @@ export default function App() {
     [transactions, searchQuery, filterType, filterWallet, filterCategory],
   );
 
-  const logic = { ...coreLogic, ...viewLogic };
+  const logic = { ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
   // AI Cố vấn
   const generateDashboardAdvice = () => {
@@ -585,6 +596,16 @@ export default function App() {
 
     saveTransaction: async () => {
       if (!user || saveTransactionLock.current) return;
+      if (isRefund && !selectedAdvance) {
+        showToast('Chọn khoản chi cá nhân gốc trước khi lưu.', 'warning');
+        return;
+      }
+      const refunded = refunds.purchases.get(editingTxId);
+      if (refunded?.received && (formData.type !== 'EXPENSE' || Number(formData.amount) < refunded.received ||
+        formData.date !== refunded.transaction.date || formData.category !== refunded.transaction.category || formData.goalId)) {
+        showToast('Hãy sửa khoản hoàn liên quan trước khi đổi khoản chi gốc.', 'warning');
+        return;
+      }
       if (isReceipt && !selectedAdvance) {
         showToast('Chọn khoản chi hộ còn thiếu trước khi lưu.', 'warning');
         return;
@@ -635,6 +656,12 @@ export default function App() {
       let savedTransactionId;
       delete payload.originalTx;
       delete payload.receiptExpenseId;
+      if (isRefund || originalTx?.refundFor) {
+        const split = refundSplit(payload.amount, selectedAdvance?.remaining || 0);
+        payload.refundFor = isRefund ? selectedAdvance.transaction.id : '';
+        payload.refundPrincipal = isRefund ? split.principal : 0;
+        payload.refundExtra = isRefund ? split.extra : 0;
+      }
       const receiptExpenseId = isReceipt ? selectedAdvance.transaction.id : '';
       if (isReceipt || originalTx?.category === PASS_THROUGH_INCOME) {
         payload.commissionFor = receiptExpenseId;
@@ -740,6 +767,10 @@ export default function App() {
         : col === 'goals'
           ? (goals || []).find((entry) => entry.id === id)
           : null;
+      if (col === 'transactions' && refunds.purchases.get(id)?.received) {
+        showToast('Hãy xóa hoặc đổi khoản hoàn liên quan trước khi xóa khoản chi gốc.', 'warning');
+        return;
+      }
       const confirmMessage = deleteConfirmMessage({ collection: col, transaction: txObj, item });
       if (confirmMessage && !window.confirm(confirmMessage)) return;
       setIsProcessing(true);
@@ -971,7 +1002,7 @@ export default function App() {
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
-    setFormData({ receiptExpenseId: financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
+    setFormData({ receiptExpenseId: tx.refundFor || financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
     setUseLinkedWallet(!!tx.linkedWallet);
     setShowModal(true);
   };
@@ -1251,13 +1282,13 @@ export default function App() {
          {activeTab === 'report' && (
             <ReportView
               report={monthReport}
-              transactions={transactions}
+              transactions={reportRows}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
               setSelectedMonth={setSelectedMonth}
               setSelectedYear={setSelectedYear}
               handleEditTransaction={handleEditTransaction}
-              yearTransactions={annualTransactions}
+              yearTransactions={reportYear}
               history={history}
               reimbursementLinks={reimbursementLinks}
               onMatchReimbursement={async (receipt, expense) => {
@@ -1298,7 +1329,7 @@ export default function App() {
               handleExportCSV={handleExportCSV}
               generateAnnualAIAdvice={generateAnnualAIAdvice}
               handleEditTransaction={handleEditTransaction}
-              previousYearTransactions={previousYearTransactions}
+              previousYearTransactions={refunds.project(previousYearTransactions)}
               previousYearReady={previousYearReady}
               context={financeContext}
               goals={goals}

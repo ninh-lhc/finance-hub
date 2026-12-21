@@ -222,6 +222,10 @@ function readLedgerMetadata(value) {
   for (const key of ['salaryPeriod', 'salaryBudgetMonth']) {
     if (typeof metadata[key] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(metadata[key])) data[key] = metadata[key];
   }
+  if (validDocumentId(metadata.refundFor) && Number.isSafeInteger(metadata.refundPrincipal) && metadata.refundPrincipal >= 0
+    && Number.isSafeInteger(metadata.refundExtra) && metadata.refundExtra >= 0) {
+    Object.assign(data, { refundFor: metadata.refundFor, refundPrincipal: metadata.refundPrincipal, refundExtra: metadata.refundExtra });
+  }
   if (validDocumentId(metadata.commissionFor) && Number.isSafeInteger(metadata.confirmedCommission) && metadata.confirmedCommission > 0) {
     data.commissionFor = metadata.commissionFor;
     data.confirmedCommission = metadata.confirmedCommission;
@@ -499,6 +503,7 @@ export function serializeFinanceCsv(input) {
         goalBalanceRevision: t.goalBalanceRevision, fundRepaymentId: t.fundRepaymentId,
         goals: index === 0 ? goals : undefined,
         repayments: index === 0 ? repayments : undefined,
+        refundFor: t.refundFor, refundPrincipal: t.refundPrincipal, refundExtra: t.refundExtra,
         commissionFor: t.commissionFor, confirmedCommission: t.confirmedCommission,
         expenseKey: t.type === 'INCOME' && t.category === 'Thu nợ/Hoàn ứng' ? expenseByReceipt.get(t.id) : undefined,
       }))] : []),
