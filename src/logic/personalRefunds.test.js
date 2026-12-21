@@ -1,11 +1,21 @@
 import { it, expect } from 'vitest';
-import { PERSONAL_REFUND, refundLedger, refundSplit, planReceipt } from './personalRefunds.js';
+import { PERSONAL_REFUND, refundLedger, refundOptions, refundSplit, planReceipt } from './personalRefunds.js';
 import { buildFinanceContext, buildSalaryPicture } from './salaryPicture.js';
 import { buildJarHistory, DEFAULT_JAR_SETTINGS as settings } from './sixJars.js';
 import { calculateWalletBalances } from './balanceMaintenance.js';
 
 const salary = {id:'salary', type:'INCOME', amount:5000000, wallet:'Bank', category:'Lương', date:'2026-12-02'};
 const purchase = {id:'buy', type:'EXPENSE', amount:800000, wallet:'Bank', category:'Mua sắm', date:'2026-12-10'};
+it('offers purchases from December 2026 onward across months and preserves legacy edits', () => {
+  const old = {...purchase,id:'old',date:'2026-11-30'};
+  const first = {...purchase,id:'first',date:'2026-12-01'};
+  const ledger = refundLedger([old,first,purchase]);
+  const ids = (date, original) => refundOptions(ledger,date,original).map(item => item.transaction.id);
+  expect(ids('2026-11-30')).toEqual([]);
+  expect(ids('2026-12-01')).toEqual(['first']);
+  expect(ids('2027-01-01')).toEqual(['first','buy']);
+  expect(ids('2026-12-01',{refundFor:'old'})).toEqual(['old','first']);
+});
 function receive(amount, remaining = 800000, date = '2026-12-20', id='refund') {
   const {principal, extra} = refundSplit(amount,remaining);
   return {id,type:'INCOME',category:PERSONAL_REFUND,date,wallet:'Cash',amount,refundFor:'buy',refundPrincipal:principal,refundExtra:extra};

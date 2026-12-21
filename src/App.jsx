@@ -1,4 +1,4 @@
-import { PERSONAL_REFUND, refundLedger, planReceipt } from './logic/personalRefunds.js';
+import { PERSONAL_REFUND, refundLedger, refundOptions, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
   collection, addDoc, doc, deleteDoc, updateDoc, setDoc, getDoc, getDocs, writeBatch, increment, runTransaction
@@ -352,10 +352,10 @@ export default function App() {
     const ledger = editingTxId ? refundLedger(rows) : refunds;
     const advances = date.slice(0,7) === '2026-11' ? [] :
       buildFinanceContext(rows, goals, reimbursementLinks).advances();
-    return [...advances, ...ledger.purchases.values()]
+    return [...advances, ...refundOptions(ledger, date, formData.originalTx)]
       .filter(item => item.remaining > 0 && item.transaction.id && item.transaction.date <= date)
       .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
-  }, [history, refunds, isRefund, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
+  }, [history, refunds, isRefund, showModal, isReceipt, formData.date, formData.originalTx, todayKey, editingTxId, goals, reimbursementLinks]);
   const receiptPlan = planReceipt(formData, receiptOptions);
   const linkedAdvance = id => id && financeContext?.advances().find(item => item.transaction.id === id && item.received > 0);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
