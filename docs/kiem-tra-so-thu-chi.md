@@ -13,6 +13,8 @@
 - [x] Kiểm tra khóa tháng 11 trong trình giả lập Firestore. Đạt 28/28 kiểm thử quy tắc.
 - [x] Đối chiếu số học từ ảnh tháng 12. Tổng còn lại của sáu hũ bằng tổng ví khả dụng. Đây là kiểm tra tại thời điểm chụp.
 
+- [x] Kiểm thử sửa khoản chi đã nhận tiền, nhận gộp, đồng bộ khác tháng bằng Firestore mô phỏng và xuất nhập CSV sổ mẫu. Đối chiếu biến động từng ví, thông tin quỹ, công nợ, báo cáo và tiền còn lại của 6 hũ. Tệp giao dịch không thay thế số dư đầu kỳ.
+
 ## Cần tiếp tục
 
 - [ ] Đối chiếu quy tắc đang chạy sau khi đăng nhập Firebase CLI. Dự án còn đường dẫn đồng bộ công khai. Kiểm tra tài khoản nào còn dùng trước khi triển khai quy tắc khóa tháng 11, tránh ngắt đồng bộ.

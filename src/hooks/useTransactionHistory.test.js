@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
-import {getDocs} from 'firebase/firestore';
-import {readTransactionHistory} from './useTransactionHistory.js';
-vi.mock('firebase/firestore',()=>({getDocs:vi.fn(),getDoc:vi.fn()}));
+import {getDocs,onSnapshot} from 'firebase/firestore';
+import {readTransactionHistory,watchHistory} from './useTransactionHistory.js';
+vi.mock('firebase/firestore',()=>({getDocs:vi.fn(),onSnapshot:vi.fn()}));
 
 it('reads only changed months for consecutive saves and reloads on gaps, account changes and bulk edits',async()=>{
   const source = name => name;
@@ -26,4 +26,27 @@ it('reads only changed months for consecutive saves and reloads on gaps, account
   getDocs.mockClear();
   await readTransactionHistory(name=>'other_'+name,previous,state,2026);
   expect(getDocs).toHaveBeenCalledTimes(84);
+});
+
+it('updates another month remotely and ignores a slow older snapshot', async () => {
+  let emit, release;
+  const unsubscribe = vi.fn();
+  onSnapshot.mockImplementation((_,opts,cb)=>{emit=cb;return unsubscribe;});
+  const publish = vi.fn(), cache = {current:null};
+  const stop = watchHistory('state',name=>name,cache,publish);
+  const snap = revision => ({metadata:{fromCache:false},data:()=>({revision,periods:['2026-12']})});
+  getDocs.mockResolvedValue({metadata:{fromCache:false},docs:[]});
+  await emit(snap(1));
+  getDocs.mockClear();
+  getDocs.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  const slow = emit(snap(2));
+  expect(getDocs).toHaveBeenCalledTimes(1);
+  await emit(snap(3));
+  release({metadata:{fromCache:false},docs:[]});
+  await slow;
+  await emit(snap(3));
+  expect(cache.current.revision).toBe(3);
+  expect(publish).toHaveBeenCalledTimes(2);
+  stop();
+  expect(unsubscribe).toHaveBeenCalledOnce();
 });

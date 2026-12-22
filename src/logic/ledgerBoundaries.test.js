@@ -2,9 +2,10 @@ import { refundLedger } from './personalRefunds.js';
 import {describe, it, expect} from 'vitest';
 import {deriveFinanceLogic} from './deriveFinance.js';
 import {closingBalances} from './walletHistory.js';
-import {buildFinanceContext} from './salaryPicture.js';
-import {omitImportedDuplicates, parseFinanceCsv, serializeFinanceCsv} from './financeCsv.js';
-import {validateImportedReceipts} from './receiptGuard.js';
+import {DEFAULT_JAR_SETTINGS,buildJarHistory} from './sixJars.js';
+import {buildFinanceContext,buildSalaryPicture} from './salaryPicture.js';
+import {sumImportImpact,omitImportedDuplicates, parseFinanceCsv, serializeFinanceCsv} from './financeCsv.js';
+import {validateReceiptChange,validateImportedReceipts} from './receiptGuard.js';
 
 const advance = {id:'a',type:'EXPENSE',category:'Chi hộ',wallet:'Bank',amount:900000,date:'2026-12-03'};
 const receipt = {id:'r',type:'INCOME',category:'Thu nợ/Hoàn ứng',wallet:'Cash',amount:900000,date:'2026-12-06',
@@ -78,4 +79,73 @@ it('isolates manual changes only when the wallet has a recorded starting balance
       {period:'2026-12',transactions:[{type:'INCOME',wallet:'Bank',amount:20}]}]});
   expect(result.walletBalances).toEqual({Bank:100,Cash:50});
   expect(result.differences).toEqual([{wallet:'Bank',difference:10,hasOpening:true},{wallet:'Cash',difference:50,hasOpening:false}]);
+});
+
+it.each([true,false])('recalculates the excess after an expense edit, advance=%s', isAdvance=>{
+  const expense = {...advance,category:isAdvance?'Chi hộ':'Ăn uống'};
+  const paid = {...receipt,amount:920000,refundExtra:20000,category:isAdvance?receipt.category:'Hoàn chi cá nhân',
+    receiptParts:[{id:'a',advance:isAdvance,amount:900000}]};
+  for (const amount of [850000,920000,950000]) {
+    const next = {...expense,amount};
+    const change = validateReceiptChange([expense,paid],[],'a',next);
+    expect(change.remaining).toBe(Math.max(0,amount-920000));
+    const updated = {...paid,...change.patches[0].data};
+    expect(updated.refundExtra).toBe(Math.max(0,920000-amount));
+    expect(updated.receiptParts[0].amount+updated.refundExtra).toBe(920000);
+    expect(()=>validateImportedReceipts([],csv(next,updated),[])).not.toThrow();
+  }
+});
+
+it('round trips manual receipts, fund metadata, reports, wallet impacts and six jars',()=>{
+  const links = [{receiptKey:'r',expenseKey:'a'},{receiptKey:'s',expenseKey:'b'}];
+  const manual = {...receipt,receiptParts:undefined,refundExtra:undefined,amount:920000};
+  const transactions = [advance,{...advance,id:'b'},manual,{...manual,id:'s'},
+    {...advance,id:'food',category:'Ăn uống',amount:100000},
+    {...advance,id:'salary',category:'Lương',type:'INCOME',amount:9000000}];
+  const goals = [{id:'fund',name:'Quỹ',wallet:'Bank',amount:2000000,target:3000000,isEmergencyFund:true,balanceRevision:'v1'}];
+  const repayments = [{id:'pay',goalId:'fund',kind:'borrow',amount:100000,debtYear:2026,debtMonth:11,payDate:'2026-12-10',goalBalanceRevision:'v1'}];
+  const file = parseFinanceCsv(serializeFinanceCsv({transactions,goals,repayments,reimbursementLinks:links}));
+  expect(file.errors).toEqual([]);
+  const {rows} = omitImportedDuplicates(file.rows);
+  expect(rows).toHaveLength(6);
+  expect(file.ledgerRepayments[0]).toMatchObject(repayments[0]);
+  validateImportedReceipts([],rows,file.reimbursementLinks);
+  const restored = rows.map(({id,data})=>({id,...data}));
+  expect(omitImportedDuplicates(rows,restored,file.reimbursementLinks).rows).toHaveLength(0);
+  function picture(list,funds,records,targets) {
+    const balances = sumImportImpact(list.map(data=>({data})));
+    const context = buildFinanceContext(list,funds,targets);
+    const report = buildSalaryPicture({transactions:refundLedger(list).project(list),goals:funds,context});
+    const plan = buildJarHistory({history:[{period:'2026-12',transactions:list}],transactions:list,year:2026,month:11,
+      settings:DEFAULT_JAR_SETTINGS,goals:funds,repayments:records,wallets:Object.keys(balances),
+      walletTotal:balances.Bank+balances.Cash,locked:funds[0].amount});
+    expect(plan.jars).toHaveLength(6);
+    expect(plan.ready).toBe(true);
+    return {balances,report,jars:plan.jars.map(jar=>jar.remaining)};
+  }
+  const result = picture(restored,file.ledgerGoals,file.ledgerRepayments,file.reimbursementLinks);
+  expect(result.balances).toEqual({Bank:7100000,Cash:1840000});
+  expect(result.report).toMatchObject({matched:1800000,commission:0,unmatchedReimbursement:40000,outstandingAdvances:0});
+  expect(result).toEqual(picture(transactions,goals,repayments,links));
+});
+
+it('leaves manual overpayment pending and separates it from confirmed commission',()=>{
+  const links = [{receiptKey:'r',expenseKey:'a'}];
+  const manual = {...receipt,amount:920000,receiptParts:[],refundPrincipal:0,refundExtra:0};
+  const next = {...advance,amount:910000};
+  expect(validateReceiptChange([advance,manual],links,'a',next)).toMatchObject({
+    oldExtra:20000,extra:10000,patches:[],remaining:0,
+  });
+  const confirmed = {...manual,commissionFor:'a',confirmedCommission:20000};
+  expect(validateReceiptChange([advance,confirmed],links,'a',next).patches[0].data).toEqual({confirmedCommission:10000});
+});
+
+it('preserves the unrelated personal part of a mixed payment',()=>{
+  const purchase = {...advance,id:'p',amount:50000,category:'Ăn uống'};
+  const part = {id:'p',advance:false,amount:50000};
+  const mixed = {...receipt,amount:970000,receiptParts:[...receipt.receiptParts,part],refundExtra:20000};
+  const change = validateReceiptChange([purchase,advance,mixed],[],'a',{...advance,amount:920000});
+  expect(change.patches[0].data).toEqual({receiptParts:[{id:'a',advance:true,amount:920000},part],refundExtra:0});
+  expect(()=>validateReceiptChange([{...purchase,amount:100000},advance,{...mixed,amount:950000,refundExtra:0}],[],
+    'a',{...advance,amount:890000})).toThrow(/phân bổ/);
 });

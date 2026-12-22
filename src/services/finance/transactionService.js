@@ -144,7 +144,11 @@ export async function saveTransactionToFirestore({
     if (next.goalId && previous?.goalId === next.goalId) {
       next.goalBalanceRevision = previous.goalBalanceRevision || '';
     }
-    await markHistoryChange(transaction, getDocRef, receiptGuard, previous ? [previous,next] : [next]);
+    const patches = receiptGuard?.patches || [];
+    await markHistoryChange(transaction, getDocRef, receiptGuard, [previous || next, next, ...patches]);
+    for (const patch of patches) {
+      transaction.update(getDocRef('transactions_' + patch.date.slice(0,7).replace('-', '_'), patch.id), patch.data);
+    }
     if (originalRef && previousCollection !== actualCol) transaction.delete(originalRef);
     transaction.set(destinationRef, next);
     if (receiptExpenseId) {

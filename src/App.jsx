@@ -327,8 +327,24 @@ export default function App() {
     if (locks.length && (next || manualTarget !== undefined)) {
       throw conflict('Khoản này đã hoàn vào quỹ. Hãy xóa khoản nhận để hoàn tác rồi ghi lại.');
     }
-    validateReceiptChange(transactionHistory.history.flatMap(entry => entry.transactions), links.docs.map(d => d.data()), id, next, manualTarget);
-    return { ref: getDocRef('settings', 'receiptState'), revision: transactionHistory.revision, locks };
+    const change = validateReceiptChange(transactionHistory.history.flatMap(entry => entry.transactions), links.docs.map(d => d.data()), id, next, manualTarget);
+    const patches = change?.patches || [];
+    if (change) {
+      if (payments.docs.some(d => d.data().kind === 'helped' && change.affected.some(receiptId => d.id === 'helped_' + receiptId + '_' + d.data().goalId))) {
+        throw conflict('Khoản nhận đã chuyển vào quỹ. Hãy hoàn tác lần nhận trước.');
+      }
+      const money = n => n.toLocaleString('vi-VN') + ' đ';
+      const label = next.category === 'Chi hộ' ? 'Còn phải thu' : 'Thực chi';
+      const preview = [
+        'Cập nhật khoản chi và các lần nhận liên quan?',
+        'Tiền gốc đã nhận  ' + money(change.received) + ' → ' + money(change.paid),
+        'Phần nhận dư  ' + money(change.oldExtra) + ' → ' + money(change.extra),
+        label + '  ' + money(change.remaining),
+        'Số tiền đã vào ví giữ nguyên.',
+      ];
+      if (!window.confirm(preview.join('\n'))) throw conflict('Đã hủy chỉnh sửa.');
+    }
+    return { ref: getDocRef('settings', 'receiptState'), revision: transactionHistory.revision, locks, patches };
   }
 
   function reportWriteError(error, fallback) {
@@ -613,12 +629,12 @@ export default function App() {
       }
       const advance = linkedAdvance(editingTxId);
       if (advance && (formData.type !== 'EXPENSE' || formData.category !== advance.transaction.category ||
-        formData.date !== advance.transaction.date || Number(formData.amount) < advance.received)) {
+        formData.date !== advance.transaction.date)) {
         showToast('Hãy sửa khoản nhận lại trước khi đổi khoản chi hộ.', 'warning');
         return;
       }
       const refunded = refunds.purchases.get(editingTxId);
-      if (refunded?.received && (formData.type !== 'EXPENSE' || Number(formData.amount) < refunded.received ||
+      if (refunded?.received && (formData.type !== 'EXPENSE' ||
         formData.date !== refunded.transaction.date || formData.category !== refunded.transaction.category || formData.goalId)) {
         showToast('Hãy sửa khoản hoàn liên quan trước khi đổi khoản chi gốc.', 'warning');
         return;
@@ -943,12 +959,13 @@ export default function App() {
             const allRows = existingTransactions.concat(transactionHistory.history
               .filter(entry => !collectionNames.includes('transactions_' + entry.period.replace('-', '_')))
               .flatMap(entry => entry.transactions));
-            const deduped = omitImportedDuplicates(parsed.rows, allRows);
+            const savedLinks = (await getDocsFromServer(getCollectionRef('reimbursementLinks'))).docs.map(d => d.data());
+            const deduped = omitImportedDuplicates(parsed.rows, allRows, savedLinks);
 
             const payloads = deduped.rows;
             const accepted = new Set(payloads.map(row => row.id).filter(Boolean));
             const newLinks = parsed.reimbursementLinks.filter(link => accepted.has(link.receiptKey));
-            validateImportedReceipts(allRows, payloads, [...reimbursementLinks, ...newLinks]);
+            validateImportedReceipts(allRows, payloads, [...savedLinks, ...newLinks]);
             payloads.sort((a,b) => Number(a.data.type === 'INCOME') - Number(b.data.type === 'INCOME'));
             const { newWallets, newIncCats, newExpCats } = parsed;
             let validCount = 0;
@@ -967,6 +984,9 @@ export default function App() {
                   const inserted = chunk.filter((row, index) => {
                     if (existing[index]?.exists()) return false;
                     batch.set(refs[index], row.data);
+                    if (row.id && row.expenseKey) batch.set(getDocRef('reimbursementLinks', row.id), {
+                      receiptKey: row.id, expenseKey: row.expenseKey,
+                    });
                     return true;
                   });
                   if (!inserted.length) return 0;
@@ -986,7 +1006,6 @@ export default function App() {
             const metadata = [
               ...parsed.ledgerGoals.map(({ id, ...data }) => ({ ref: getDocRef('goals', id), data })),
               ...parsed.ledgerRepayments.map(({ id, ...data }) => ({ ref: getDocRef('fundRepayments', id), data })),
-              ...newLinks.map((data) => ({ ref: getDocRef('reimbursementLinks', data.receiptKey), data })),
             ];
             for (let i = 0; i < metadata.length; i += chunkSize) {
               const chunk = metadata.slice(i, i + chunkSize);

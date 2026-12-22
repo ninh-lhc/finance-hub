@@ -97,3 +97,19 @@ it('protects November 2026 against creates, backdating, moving out and deleting'
   await expect(deleteTransactionFromFirestore({getDocRef:vi.fn(),collectionName:'transactions_2026_11',transaction:archived})).rejects.toMatchObject({code:'archive'});
   expect(runTransaction).not.toHaveBeenCalled();
 });
+
+it('updates the receipt split across months without depositing its cash twice', async () => {
+  transaction.set.mockClear();
+  const original = {type:'EXPENSE',wallet:'Bank',date:'2026-12-01',amount:900};
+  transaction.get.mockResolvedValue({data:()=>original});
+  const data = {refundPrincipal:920,refundExtra:0};
+  await saveTransactionToFirestore({
+    getDocRef:(collection,id)=>({collection,id}), payload:{...original,amount:920},
+    editingTransactionId:'a',originalTransaction:original,
+    receiptGuard:{ref:'state',revision:0,patches:[{date:'2027-01-04',id:'r',data}]},
+  });
+  expect(transaction.update).toHaveBeenCalledWith({collection:'transactions_2027_01',id:'r'},data);
+  expect(transaction.set).toHaveBeenCalledWith('state',{revision:1,periods:['2026-12','2027-01']});
+  expect(transaction.set.mock.calls.filter(([ref])=>ref.id==='general').map(call=>call[1]))
+    .toEqual([{walletBalances:{Bank:{increment:-20}}}]);
+});

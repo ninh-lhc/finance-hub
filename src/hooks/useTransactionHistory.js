@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getDoc, getDocs } from 'firebase/firestore';
+import { onSnapshot, getDocs } from 'firebase/firestore';
 import { getTransactionMonthCollectionNames } from '../logic/walletCategoryEntities.js';
 
 export async function readTransactionHistory(getCollectionRef, previous, state, currentYear = new Date().getFullYear()) {
@@ -17,6 +17,28 @@ export async function readTransactionHistory(getCollectionRef, previous, state, 
     }));
 }
 
+export function watchHistory(ref, source, lastComplete, publish) {
+  let generation = 0;
+  const fail = error => console.error('Không tải được lịch sử giao dịch', error);
+  const stop = onSnapshot(ref, {includeMetadataChanges:true}, async snapshot => {
+    if (snapshot.metadata.hasPendingWrites) return;
+    const ticket = ++generation;
+    const state = snapshot.metadata.fromCache ? null : snapshot.data();
+    const previous = lastComplete.current;
+    if (state?.revision != null && previous?.source === source && previous.revision === state.revision) return;
+    try {
+      const history = await readTransactionHistory(source, previous, state);
+      if (ticket !== generation) return;
+      const cached = snapshot.metadata.fromCache || history.some(entry => entry.cached);
+      lastComplete.current = {source, history, revision: cached ? null : state?.revision || 0};
+      publish(lastComplete.current);
+    } catch (error) {
+      if (ticket === generation) fail(error);
+    }
+  }, fail);
+  return () => { generation++; stop(); };
+}
+
 export default function useTransactionHistory({
   user, getDocRef, getCollectionRef, annualRefreshTick, selectedYear, selectedMonth, transactionsReady, transactions,
 }) {
@@ -24,19 +46,7 @@ export default function useTransactionHistory({
   const lastComplete = useRef(null);
   useEffect(() => {
     if (!user) return;
-    let active = true;
-    getDoc(getDocRef('settings', 'receiptState')).then(async snapshot => {
-      if (!active) return;
-      const history = await readTransactionHistory(getCollectionRef, lastComplete.current,
-        snapshot.metadata.fromCache ? null : snapshot.data());
-      const cached = snapshot.metadata.fromCache || history.some(entry => entry.cached);
-      const revision = cached ? null : snapshot.data()?.revision || 0;
-      if (active) {
-        lastComplete.current = { source: getCollectionRef, history, revision };
-        setTransactionHistory(lastComplete.current);
-      }
-    }).catch((error) => console.error('Không tải được lịch sử giao dịch', error));
-    return () => { active = false; };
+    return watchHistory(getDocRef('settings', 'receiptState'), getCollectionRef, lastComplete, setTransactionHistory);
   }, [user, getCollectionRef, getDocRef, annualRefreshTick]);
 
   const history = useMemo(() => {

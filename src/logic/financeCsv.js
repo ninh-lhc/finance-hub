@@ -252,7 +252,8 @@ function readLedgerMetadata(value) {
     && Number.isFinite(item.amount) && item.amount > 0 && Number.isInteger(item.debtYear)
     && Number.isInteger(item.debtMonth) && item.debtMonth >= 0 && item.debtMonth < 12
     && typeof item.payDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.payDate)
-  )).map(({ id, goalId, kind, amount, debtYear, debtMonth, payDate, sourceWallet, destinationWallet }) => ({
+  )).map(({ id, goalId, kind, amount, debtYear, debtMonth, payDate, sourceWallet, destinationWallet, goalBalanceRevision }) => ({
+    ...(validDocumentId(goalBalanceRevision) ? {goalBalanceRevision} : {}),
     id, goalId, kind, amount, debtYear, debtMonth, payDate,
     sourceWallet: typeof sourceWallet === 'string' ? sourceWallet : '',
     destinationWallet: typeof destinationWallet === 'string' ? destinationWallet : '',
@@ -365,6 +366,7 @@ export function parseFinanceCsv(csvText, options = {}) {
     rows.push({
       col: colName,
       ...(metadata.id ? { id: metadata.id } : {}),
+      ...(type === 'INCOME' && category === 'Thu nợ/Hoàn ứng' && metadata.id && metadata.expenseKey ? {expenseKey:metadata.expenseKey} : {}),
       ...(metadata.id && !metadata.data?.createdAt ? { missingCreatedAt: true } : {}),
       data: {
         type,
@@ -443,15 +445,16 @@ export function transactionImportKey(transaction) {
  * @param {Array<{ date?: string; type?: string; category?: string; wallet?: string; linkedWallet?: string; amount?: number; note?: string }>} existingTransactions
  * @returns {{ rows: typeof rows; skipped: number }}
  */
-function receiptKey(row) {
+function receiptKey(row, target) {
   if (row.type !== 'INCOME' || !['Thu nợ/Hoàn ứng','Hoàn chi cá nhân','Hoàn tiền mua hàng'].includes(row.category)) return null;
   const parts = row.receiptParts?.length
     ? row.receiptParts.map(part => [part.id,part.amount]).sort(([a],[b]) => a.localeCompare(b))
-    : row.refundFor || row.commissionFor ? [[row.refundFor || row.commissionFor, row.refundPrincipal ?? row.amount - (row.confirmedCommission || 0)]] : [];
+    : row.refundFor || target || row.commissionFor ? [[row.refundFor || target || row.commissionFor, row.refundPrincipal ?? row.amount - (row.confirmedCommission || 0)]] : [];
   return JSON.stringify([row.date,row.wallet,row.category,Number(row.amount),parts,parts.length ? '' : row.note || '']);
 }
 
-export function omitImportedDuplicates(rows, existingTransactions = []) {
+export function omitImportedDuplicates(rows, existingTransactions = [], links = []) {
+  const targets = new Map(links.map(link => [link.receiptKey,link.expenseKey]));
   const existing = existingTransactions || [];
   const seen = new Set(existing.map(transactionImportKey));
   const receipts = new Map();
@@ -460,7 +463,7 @@ export function omitImportedDuplicates(rows, existingTransactions = []) {
     if (!receipts.has(key)) receipts.set(key, new Set());
     receipts.get(key).add(stamp || '');
   }
-  existing.forEach(row => remember(receiptKey(row), row.createdAt));
+  existing.forEach(row => remember(receiptKey(row, targets.get(row.id)), row.createdAt));
   const ids = new Set(existing.map((transaction) => transaction.id).filter(Boolean));
   const seenLegacy = new Set(existing.filter((transaction) => !transaction.id).map(transactionImportKey));
   const kept = [];
@@ -468,7 +471,7 @@ export function omitImportedDuplicates(rows, existingTransactions = []) {
   let uncertain = 0;
   (rows || []).forEach((row) => {
     const key = transactionImportKey(row?.data);
-    const receipt = receiptKey(row.data);
+    const receipt = receiptKey(row.data, row.expenseKey);
     // Generated import times are not evidence of separate payments.
     const stamp = row.missingCreatedAt ? '' : row.data.createdAt || '';
     const previous = receipts.get(receipt);
