@@ -442,20 +442,31 @@ export function transactionImportKey(transaction) {
  * @param {Array<{ date?: string; type?: string; category?: string; wallet?: string; linkedWallet?: string; amount?: number; note?: string }>} existingTransactions
  * @returns {{ rows: typeof rows; skipped: number }}
  */
+function receiptKey(row) {
+  if (row.type !== 'INCOME' || !['Thu nợ/Hoàn ứng','Hoàn chi cá nhân','Hoàn tiền mua hàng'].includes(row.category)) return null;
+  const parts = row.receiptParts?.length
+    ? row.receiptParts.map(part => [part.id,part.amount]).sort(([a],[b]) => a.localeCompare(b))
+    : row.refundFor || row.commissionFor ? [[row.refundFor || row.commissionFor, row.refundPrincipal ?? row.amount - (row.confirmedCommission || 0)]] : [];
+  return JSON.stringify([row.date,row.wallet,row.category,Number(row.amount),parts,parts.length ? '' : row.note || '']);
+}
+
 export function omitImportedDuplicates(rows, existingTransactions = []) {
   const existing = existingTransactions || [];
   const seen = new Set(existing.map(transactionImportKey));
+  const receipts = new Set(existing.map(receiptKey).filter(Boolean));
   const ids = new Set(existing.map((transaction) => transaction.id).filter(Boolean));
   const seenLegacy = new Set(existing.filter((transaction) => !transaction.id).map(transactionImportKey));
   const kept = [];
   let skipped = 0;
   (rows || []).forEach((row) => {
     const key = transactionImportKey(row?.data);
-    if (row.id ? ids.has(row.id) || seenLegacy.has(key) : seen.has(key)) {
+    const receipt = receiptKey(row.data);
+    if (receipts.has(receipt) || (row.id ? ids.has(row.id) || seenLegacy.has(key) : seen.has(key))) {
       skipped += 1;
       return;
     }
     seen.add(key);
+    if (receipt) receipts.add(receipt);
     if (row.id) ids.add(row.id);
     else seenLegacy.add(key);
     kept.push(row);

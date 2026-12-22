@@ -21,6 +21,8 @@ const DonutChart = ({ data, total, centerLabel, onItemClick, isDark = false }) =
           {arcSlices.map(({ slice, startP, endP, slicePercent, i }) => {
             const [sX, sY] = getCoords(startP); const [eX, eY] = getCoords(endP);
             const largeArc = slicePercent > 0.5 ? 1 : 0;
+            if (slicePercent === 1) return <circle key={i} r="1" fill={slice.color}
+              onClick={() => onItemClick?.(slice.name)} className={onItemClick ? 'cursor-pointer' : ''} />;
             return <path
                key={i}
                d={`M ${sX} ${sY} A 1 1 0 ${largeArc} 1 ${eX} ${eY} L 0 0`}

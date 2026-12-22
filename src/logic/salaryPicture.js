@@ -243,7 +243,7 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
       for (const line of transaction.receiptParts) {
         if (!line.advance) continue;
         expected += line.amount;
-        const item = open.find(entry => entry.transaction.id === line.id);
+        const item = open.find(entry => entry.transaction.id === line.id && usesCurrentRules(entry.transaction.date) === usesCurrentRules(transaction.date));
         if (!item) continue;
         const paid = Math.min(line.amount, item.remaining);
         if (!paid) continue;
@@ -294,9 +294,9 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
   return {
     heldAt: through => heldAt(ordered, through),
     outstandingAt: (through = '9999-12-31') => open.reduce((sum, item) =>
-      item.transaction.date > through ? sum : sum + Number(item.transaction.amount)
+      item.transaction.date > through || usesCurrentRules(item.transaction.date) !== usesCurrentRules(through) ? sum : sum + Number(item.transaction.amount)
         - item.payments.reduce((paid, p) => p.date > through ? paid : paid + p.amount, 0), 0),
-    advances: (through = '9999-12-31') => open.filter(item => item.transaction.date <= through).map(item => {
+    advances: (through = '9999-12-31') => open.filter(item => item.transaction.date <= through && usesCurrentRules(item.transaction.date) === usesCurrentRules(through)).map(item => {
       const received = item.payments.reduce((sum, p) => p.date <= through ? sum + p.amount : sum, 0);
       const remaining = Number(item.transaction.amount) - received;
       return { transaction: item.transaction, received, remaining,

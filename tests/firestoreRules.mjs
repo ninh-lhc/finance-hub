@@ -7,7 +7,7 @@ import {
   assertSucceeds,
   assertFails,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 
 const PROJECT_ID = 'demo-finance-hub-rules-test';
 const APP_ID = 'tai-chinh-cua-toi';
@@ -49,6 +49,25 @@ async function main() {
       const db = testEnv.unauthenticatedContext().firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'settings', 'general');
       await assertFails(setDoc(ref, { wallets: [] }));
+    });
+
+    await runCase('November archive stays readable but cannot be created, changed, deleted or backdated', async () => {
+      const base = ['artifacts', APP_ID, 'users', 'user-a'];
+      const path = [...base,'transactions_2026_11','old'];
+      await testEnv.withSecurityRulesDisabled(async ctx => {
+        await setDoc(doc(ctx.firestore(), ...path), {date:'2026-11-20',amount:10});
+      });
+      const db = testEnv.authenticatedContext('user-a').firestore();
+      const old = doc(db,...path);
+      const current = doc(db,...base,'transactions_2026_12','current');
+      await assertSucceeds(getDoc(old));
+      await assertFails(setDoc(old,{date:'2026-12-01'}));
+      await assertFails(deleteDoc(old));
+      await assertFails(setDoc(doc(db,...base,'transactions_2026_11','new'),{date:'2026-12-02'}));
+      await assertFails(setDoc(doc(db,...base,'fundRepayments','old'),{payDate:'2026-11-01'}));
+      await assertSucceeds(setDoc(current,{date:'2026-12-01'}));
+      await assertFails(setDoc(current,{date:'2026-11-30'}));
+      await assertSucceeds(deleteDoc(current));
     });
 
     await runCase('user A can write settings/general', async () => {

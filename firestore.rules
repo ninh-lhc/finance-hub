@@ -18,8 +18,20 @@ service cloud.firestore {
       return appId == 'tai-chinh-cua-toi';
     }
 
-    match /artifacts/{appId}/users/{userId}/{document=**} {
-      allow read, write: if isExpectedApp(appId) && isOwner(userId);
+    function archived(collectionId, data) {
+      return collectionId == 'transactions_2026_11'
+        || (collectionId.matches('transactions_.*') && data.get('date', '').matches('2026-11.*'))
+        || (collectionId == 'fundRepayments' && data.get('payDate', '').matches('2026-11.*'));
+    }
+
+    match /artifacts/{appId}/users/{userId}/{collectionId}/{document=**} {
+      allow read: if isExpectedApp(appId) && isOwner(userId);
+      allow create: if isExpectedApp(appId) && isOwner(userId)
+        && !archived(collectionId, request.resource.data);
+      allow update: if isExpectedApp(appId) && isOwner(userId)
+        && !archived(collectionId, resource.data) && !archived(collectionId, request.resource.data);
+      allow delete: if isExpectedApp(appId) && isOwner(userId)
+        && !archived(collectionId, resource.data);
     }
 
     match /artifacts/{appId}/public/{document=**} {

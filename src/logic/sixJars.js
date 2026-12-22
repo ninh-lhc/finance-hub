@@ -236,7 +236,7 @@ export function buildJarHistory({ history, ...options }) {
   const previous = periodKey(year, month - 1);
   const current = periodKey(year, month);
   const rows = history.filter(entry => entry.period > current).flatMap(entry => entry.transactions);
-  const later = cashFlow(rows, options.wallets, options.goals);
+  const later = options.balancesAtClose ? {net:0,locked:0} : cashFlow(rows, options.wallets, options.goals);
   const earlier = history.filter(entry => entry.period < current).flatMap(entry => entry.transactions);
   const plan = buildSixJarPlan({
     heldBefore: heldAt(earlier),

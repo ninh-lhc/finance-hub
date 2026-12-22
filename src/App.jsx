@@ -1,5 +1,6 @@
+import { closingBalances } from './logic/walletHistory.js';
 import { ARCHIVE_MESSAGE, isArchive, usesCurrentRules } from './logic/ledgerPeriod.js';
-import { validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
+import { validateImportedReceipts, validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
 import { PERSONAL_REFUND, refundLedger, refundOptions, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
@@ -407,31 +408,35 @@ export default function App() {
     });
   }, [activeTab, history, wallets, walletBalances]);
   
+  const selectedPeriod = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-01';
+  const historical = selectedPeriod.slice(0,7) < todayKey.slice(0,7);
+  const closing = useMemo(() => historical && history ? closingBalances({
+    walletBalances, goals, history, repayments:fundRepayments, period:selectedPeriod.slice(0,7)
+  }) : null, [historical, history, walletBalances, goals, fundRepayments, selectedPeriod]);
   const coreLogic = useMemo(
     () =>
       deriveFinanceLogic({
         transactions: reportRows,
         annualTransactions: reportYear,
         boundaryTransactions: reportBoundary,
-        walletBalances,
+        walletBalances: closing?.walletBalances || walletBalances,
         selectedMonth,
         selectedYear,
         wallets,
         categories,
         annualSelectedMonth,
-        goals,
+        goals: closing?.goals || goals,
         fundRepayments,
         outstandingBorrow,
         context: financeContext,
       }),
-    [reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
+    [closing, reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
-  const selectedPeriod = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-01';
   const sixJarPlan = useMemo(() => {
     if (!usesCurrentRules(selectedPeriod) || !sixJars || !history || !transactionsReady) return null;
     const plan = buildJarHistory({
       settings: sixJars, transactions, history, goals, repayments: fundRepayments,
-      wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount,
+      wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount, balancesAtClose: historical,
       year: selectedYear, month: selectedMonth,
     });
     if (coreLogic.isCurrentMonthView) {
@@ -443,7 +448,7 @@ export default function App() {
       if (plan.ready) plan.jarDifference = plan.remainingTotal - coreLogic.spendableBal;
     }
     return plan;
-  }, [selectedPeriod, wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
+  }, [historical, selectedPeriod, wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
@@ -520,7 +525,7 @@ export default function App() {
     [transactions, searchQuery, filterType, filterWallet, filterCategory],
   );
 
-  const logic = { ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
+  const logic = { historical, closingReady: !historical || !!closing, ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
   // AI Cố vấn
   const generateDashboardAdvice = () => {
@@ -951,14 +956,23 @@ export default function App() {
               showToast('Chưa nhập tệp. Hãy bỏ các dòng tháng 11/2026 vì tháng này chỉ để đối chiếu.', 'warning');
               return;
             }
+            if (!history || transactionHistory.revision == null) throw conflict('Đang đồng bộ sổ. Hãy thử nhập lại sau.');
+            const guard = {ref:getDocRef('settings','receiptState'),revision:transactionHistory.revision};
             const collectionNames = [...new Set(parsed.rows.map((row) => row.col))];
             const existingSnaps = await Promise.all(
-              collectionNames.map((name) => getDocs(getCollectionRef(name))),
+              collectionNames.map((name) => getDocsFromServer(getCollectionRef(name))),
             );
             const existingTransactions = existingSnaps.flatMap((snap) => snap.docs.map((docSnap) => ({ ...docSnap.data(), id: docSnap.id })));
-            const deduped = omitImportedDuplicates(parsed.rows, existingTransactions);
+            const allRows = existingTransactions.concat(transactionHistory.history
+              .filter(entry => !collectionNames.includes('transactions_' + entry.period.replace('-', '_')))
+              .flatMap(entry => entry.transactions));
+            const deduped = omitImportedDuplicates(parsed.rows, allRows);
 
             const payloads = deduped.rows;
+            const accepted = new Set(payloads.map(row => row.id).filter(Boolean));
+            const newLinks = parsed.reimbursementLinks.filter(link => accepted.has(link.receiptKey));
+            validateImportedReceipts(allRows, payloads, [...reimbursementLinks, ...newLinks]);
+            payloads.sort((a,b) => Number(a.data.type === 'INCOME') - Number(b.data.type === 'INCOME'));
             const { newWallets, newIncCats, newExpCats } = parsed;
             let validCount = 0;
             const lastImportedDate = payloads.reduce((latest, row) => {
@@ -972,13 +986,13 @@ export default function App() {
                 const refs = chunk.map(({ col, id }) => id ? getDocRef(col, id) : doc(getCollectionRef(col)));
                 validCount += await runTransaction(db, async (batch) => {
                   const existing = await Promise.all(chunk.map(({ id }, index) => id ? batch.get(refs[index]) : null));
+                  await checkReceiptRevision(batch, guard);
                   const inserted = chunk.filter((row, index) => {
                     if (existing[index]?.exists()) return false;
                     batch.set(refs[index], row.data);
                     return true;
                   });
                   if (!inserted.length) return 0;
-                  batch.set(getDocRef('settings', 'receiptState'), { revision: increment(1) }, { merge: true });
                   const walletBalances = Object.fromEntries(Object.entries(sumImportImpact(inserted))
                   .filter(([, delta]) => delta !== 0)
                   .map(([wallet, delta]) => [wallet, increment(delta)]));
@@ -989,22 +1003,24 @@ export default function App() {
                   }, { merge: true });
                   return inserted.length;
                 });
+                guard.revision++;
             }
 
             const metadata = [
               ...parsed.ledgerGoals.map(({ id, ...data }) => ({ ref: getDocRef('goals', id), data })),
               ...parsed.ledgerRepayments.map(({ id, ...data }) => ({ ref: getDocRef('fundRepayments', id), data })),
-              ...parsed.reimbursementLinks.map((data) => ({ ref: getDocRef('reimbursementLinks', data.receiptKey), data })),
+              ...newLinks.map((data) => ({ ref: getDocRef('reimbursementLinks', data.receiptKey), data })),
             ];
             for (let i = 0; i < metadata.length; i += chunkSize) {
               const chunk = metadata.slice(i, i + chunkSize);
               await runTransaction(db, async (batch) => {
                 const existing = await Promise.all(chunk.map(({ ref }) => batch.get(ref)));
-                batch.set(getDocRef('settings', 'receiptState'), { revision: increment(1) }, { merge: true });
+                await checkReceiptRevision(batch, guard);
                 chunk.forEach(({ ref, data }, index) => {
                   if (!existing[index].exists()) batch.set(ref, data);
                 });
               });
+              guard.revision++;
             }
             if (!validCount && !metadata.length) {
               showToast('Các dòng này đã có trong sổ.', 'warning');
@@ -1025,7 +1041,7 @@ export default function App() {
             setAnnualRefreshTick(v => v + 1);
         } catch (err) {
             console.error(err);
-            showToast('Lỗi đọc file: Vui lòng tải Mẫu và điền đúng định dạng!', 'error');
+            reportWriteError(err, 'Không thể nhập tệp. Hãy kiểm tra định dạng và sổ giao dịch.');
         } finally {
             setIsProcessing(false);
             event.target.value = ''; 

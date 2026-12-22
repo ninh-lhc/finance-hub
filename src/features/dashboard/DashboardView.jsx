@@ -441,16 +441,16 @@ export default function DashboardView(props) {
         <div className="col-span-3 lg:col-span-1 relative overflow-hidden rounded-2xl bg-[#2563EB] p-4 min-h-[112px] text-white shadow-sm">
           <span className="absolute -right-4 -top-6 h-24 w-24 rounded-full bg-white/15" />
           <div className="relative flex items-center justify-between gap-2">
-            <p className="text-[13px] font-semibold text-white">Khả dụng chi tiêu</p>
+            <p className="text-[13px] font-semibold text-white">{logic.historical ? 'Khả dụng cuối tháng (ước tính)' : 'Khả dụng chi tiêu'}</p>
             <button type="button" onClick={() => setShowBalance(!showBalance)} className="min-w-11 min-h-11 -mr-2 inline-flex items-center justify-center text-white" aria-label={showBalance ? 'Ẩn số dư' : 'Hiện số dư'}>
               <Eye size={16} />
             </button>
           </div>
-          <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{shownMoney(showBalance, logic.spendableBal)}</p>
-          <p className="relative text-[13px] text-white mt-2 leading-5">
-            Thực tế {shownMoney(showBalance, logic.globalBal)} · Khóa quỹ {shownMoney(showBalance, logic.totalGoalsAmount)}
+          <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{logic.closingReady === false ? 'Đang đối chiếu…' : shownMoney(showBalance, logic.spendableBal)}</p>
+          {logic.closingReady !== false && <p className="relative text-[13px] text-white mt-2 leading-5">
+            {logic.historical ? "Tổng ví" : "Thực tế"} {shownMoney(showBalance, logic.globalBal)} · Khóa quỹ {shownMoney(showBalance, logic.totalGoalsAmount)}
             {logic.held > 0 && <> · Giữ hộ {shownMoney(showBalance, logic.held)}</>}
-          </p>
+          </p>}
         </div>
         <ColorStat
           tone="bg-[#05CD99]"
@@ -678,13 +678,13 @@ export default function DashboardView(props) {
         </div>
         <div className="bg-white rounded-[24px] sm:rounded-[32px] p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col min-w-0 h-full">
           <div className="flex justify-between items-center mb-4 sm:mb-6 shrink-0">
-            <h4 className="text-xs font-black text-[#1B2559] uppercase tracking-widest">Cơ cấu ví tiền</h4>
+            <h4 className="text-xs font-black text-[#1B2559] uppercase tracking-widest">Cơ cấu ví tiền{logic.historical ? ' · Cuối tháng (ước tính)' : ''}</h4>
             <button type="button" onClick={() => setWalletView((view) => (view === 'list' ? 'chart' : 'list'))} className="min-w-11 min-h-11 bg-[#F4F7FE] rounded-xl text-[#4318FF] hover:bg-indigo-50 transition-colors inline-flex items-center justify-center" aria-label={walletView === 'list' ? 'Xem biểu đồ ví' : 'Xem danh sách ví'}>
               {walletView === 'list' ? <PieChart size={16} /> : <List size={16} />}
             </button>
           </div>
           <div className="flex-1 min-h-[220px] relative">
-            {selectedWalletDetail ? (
+            {logic.closingReady === false ? <p>Đang đối chiếu…</p> : selectedWalletDetail ? (
               <div className="absolute inset-0 flex flex-col">
                 <button type="button" onClick={() => setSelectedWalletDetail(null)} className="min-h-11 text-[10px] font-black text-[#05CD99] uppercase tracking-widest flex items-center gap-1 mb-4 hover:opacity-70">
                   <ChevronLeft size={14} /> QUAY LẠI ({selectedWalletDetail})
@@ -705,11 +705,18 @@ export default function DashboardView(props) {
                 </div>
               </div>
             ) : walletView === 'chart' ? (
-              logic.globalBal > 0 && logic.walletChart?.length > 0 ? (
-                <DonutChart data={logic.walletChart} total={logic.globalBal} centerLabel="Tổng tài sản" onItemClick={setSelectedWalletDetail} />
+              <>
+              {logic.negativeWallets?.length > 0 && (
+                <div className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+                  {logic.negativeWallets.map(w => <p key={w.name}>{w.name} · {shownMoney(showBalance,w.value)}</p>)}
+                  <strong>Tổng sau khi trừ ví âm · {shownMoney(showBalance, logic.globalBal)}</strong>
+                </div>
+              )}
+              {logic.positiveTotal > 0 ? (
+                <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng tài sản'} onItemClick={setSelectedWalletDetail} />
               ) : (
-                <DashboardChartEmpty label="Chưa có" />
-              )
+                !logic.negativeWallets?.length && <DashboardChartEmpty label="Chưa có" />
+              )}</>
             ) : (
               <div className="overflow-y-auto max-h-[320px] pr-1 custom-scrollbar space-y-4">
                 {(logic.fullWalletList || []).map((wallet) => (
@@ -728,7 +735,7 @@ export default function DashboardView(props) {
                       </p>
                     )}
                     <div className="w-full bg-[#F4F7FE] rounded-full h-2 overflow-hidden">
-                      <div className="h-full rounded-full transition-all" style={{ width: `${logic.globalBal > 0 ? (Math.max(0, wallet.value) / logic.globalBal) * 100 : 0}%`, backgroundColor: wallet.color }} />
+                      <div className="h-full rounded-full transition-all" style={{ width: `${logic.positiveTotal > 0 ? (Math.max(0, wallet.value) / logic.positiveTotal) * 100 : 0}%`, backgroundColor: wallet.color }} />
                     </div>
                   </div>
                 ))}

@@ -50,3 +50,26 @@ export async function checkReceiptRevision(transaction, guard) {
   if (current !== guard.revision) throw conflict();
   transaction.set(guard.ref, {revision: current + 1});
 }
+
+// Validate the entire file before the first chunk is written. A receipt can precede its purchase in CSV order.
+export function validateImportedReceipts(existing, rows, links) {
+  const entries = rows.map(row => ({...row.data,id:row.id}));
+  const ledger = existing.concat(entries.filter(row => row.type === 'EXPENSE'));
+  const targets = new Map(links.map(link => [link.receiptKey,link.expenseKey]));
+  const receipts = entries.filter(row => row.type === 'INCOME' && usesCurrentRules(row.date))
+    .sort((a,b) => a.date.localeCompare(b.date));
+  for (const row of receipts) {
+    const target = targets.get(row.id);
+    let parts = row.receiptParts;
+    if (!parts?.length && row.refundFor) parts = [{id:row.refundFor,advance:false,amount:row.refundPrincipal}];
+    if (!parts?.length && target) parts = [{id:target,advance:true,amount:row.amount - (row.confirmedCommission || 0)}];
+    if (!parts?.length) continue;
+    const normalized = {...row,receiptParts:parts,refundExtra:row.refundExtra ?? row.confirmedCommission ?? 0};
+    try {
+      validateReceiptChange(ledger,links,null,normalized);
+    } catch {
+      throw conflict('Chưa nhập tệp. Kiểm tra khoản hoàn ngày ' + row.date + ' vì thiếu giao dịch gốc hoặc vượt số tiền còn được nhận.');
+    }
+    ledger.push(normalized);
+  }
+}

@@ -144,6 +144,8 @@ export const deriveFinanceLogic = ({
       return { name: w, value: bal, locked, spendable: bal - locked, locks, color: getWalletColor(w) };
   });
   const walletChart = fullWalletList.filter(d => d.value > 0);
+  const positiveTotal = walletChart.reduce((sum, wallet) => sum + wallet.value, 0);
+  const negativeWallets = fullWalletList.filter(wallet => wallet.value < 0);
 
   let priorityGoal = null;
   if (goals.length > 0) {
@@ -291,11 +293,11 @@ export const deriveFinanceLogic = ({
     if (!goal?.wallet || !activeWallets.has(goal.wallet)) return sum;
     return sum + Number(goal.amount || 0);
   }, 0);
-  const held = Math.max(0, context?.heldAt() ?? salaryPicture.held);
+  const held = Math.max(0, context?.heldAt(selectedYear + '-' + String(selectedMonth + 1).padStart(2,'0') + '-31') ?? salaryPicture.held);
   const spendableBal = globalBal - totalGoalsAmount - held;
 
   return {
-    monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, fullWalletList, priorityGoal,
+    monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, positiveTotal, negativeWallets, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
     totalGoalsAmount, held, spendableBal, isCurrentMonthView,
     salaryPicture,
