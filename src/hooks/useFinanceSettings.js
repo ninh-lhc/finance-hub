@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { onSnapshot } from 'firebase/firestore';
 import { decodeJarSettings, withJarCategories } from '../logic/sixJars.js';
 
-export default function useFinanceSettings({ user, getDocRef, syncCode }) {
+export default function useFinanceSettings({ user, getDocRef }) {
   const [categories, setCategories] = useState({
     INCOME: ['Lương', 'Thưởng', 'Đầu tư', 'Số dư đầu kỳ', 'Thu nợ/Hoàn ứng', 'Thu hộ', 'Hoa hồng', 'Hoàn chi cá nhân', 'Hoàn tiền mua hàng'],
     EXPENSE: ['Ăn uống', 'Di chuyển', 'Mua sắm', 'Giải trí', 'Hóa đơn', 'Chi hộ', 'Trả tiền thu hộ']
@@ -33,7 +33,7 @@ export default function useFinanceSettings({ user, getDocRef, syncCode }) {
       (err) => console.error("Lỗi tải cấu hình:", err)
     );
     return () => unsubSettings();
-  }, [user, syncCode, getDocRef]);
+  }, [user, getDocRef]);
 
   const sixJars = jarConfig?.source === getDocRef ? jarConfig.settings : null;
   return { categories, wallets, walletBalances, sixJars };

@@ -3,7 +3,6 @@ import { onSnapshot } from 'firebase/firestore';
 
 export default function useMonthlyFinanceData({
   user,
-  syncCode,
   selectedYear,
   selectedMonth,
   getCollectionRef,
@@ -22,11 +21,9 @@ export default function useMonthlyFinanceData({
 
   const transactionSourceKey = useMemo(() => {
     if (!user) return null;
-    const sourceOwner = syncCode
-      ? `sync:${syncCode}`
-      : `user:${user.uid}`;
+    const sourceOwner = `user:${user.uid}`;
     return `${sourceOwner}:${transactionCollectionName}`;
-  }, [user, syncCode, transactionCollectionName]);
+  }, [user, transactionCollectionName]);
 
   const transactions =
     transactionSnapshot.sourceKey === transactionSourceKey

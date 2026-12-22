@@ -5,9 +5,9 @@ import { validateImportedReceipts, validateReceiptChange, checkReceiptRevision, 
 import { PERSONAL_REFUND, refundLedger, refundOptions, planReceipt } from './logic/personalRefunds.js';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { 
-  collection, addDoc, doc, deleteDoc, updateDoc, getDoc, getDocs, getDocsFromServer, writeBatch, increment, runTransaction
+  addDoc, doc, deleteDoc, updateDoc, getDoc, getDocsFromServer, increment, runTransaction
 } from 'firebase/firestore';
-import { auth, db, baseAppId } from './services/firebase/config.js';
+import { auth, db } from './services/firebase/config.js';
 import useAuthUser from './hooks/useAuthUser.js';
 import useFirestoreRefs from './hooks/useFirestoreRefs.js';
 import useFinanceSettings from './hooks/useFinanceSettings.js';
@@ -26,7 +26,7 @@ import { applyAppearance, readAppearance } from './theme/appearance.js';
 import TransactionModal from './features/transactions/TransactionModal.jsx';
 import utils from './utils/format.js';
 import { deriveFinanceLogic, deriveTransactionView } from './logic/deriveFinance.js';
-import { buildDataSourceDiagnostics } from './logic/dataSourceDiagnostics.js';
+import GoogleAccess from './components/GoogleAccess.jsx';
 import { calculateWalletBalances } from './logic/balanceMaintenance.js';
 import { buildJarHistory, encodeJarSettings } from './logic/sixJars.js';
 import { isSalary, isSalaryMonth } from './logic/salaryPeriods.js';
@@ -62,7 +62,7 @@ import {
   lockFundRepayment,
 } from './services/finance/planningService.js';
 import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
-import { getTransactionMonthCollectionNames, isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
+import { isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
   saveCategoryToFirestore,
@@ -77,16 +77,7 @@ import {
   generateSampleDataInFirestore,
   clearSampleDataFromFirestore,
 } from './services/finance/sampleDataService.js';
-import {
-  getLegacyMigrationReadiness,
-  canStartLegacyMigrationInspect,
-  toLegacyMigrationUiInspectionState,
-  LEGACY_MIGRATION_INSPECT_BLOCKED_MESSAGE,
-} from './logic/legacySyncMigration.js';
-import {
-  inspectLegacySyncMigration,
-  LegacyMigrationNotReadyError,
-} from './services/finance/legacySyncMigrationService.js';
+
 
 function goalSaveError(result) {
   if (result.reason === 'insufficient') {
@@ -131,6 +122,11 @@ async function offerFundAdjustment({ payload, history, goals, fundRepayments, re
 
 export default function App() {
   const { user, authInitialized } = useAuthUser();
+  if (!authInitialized || !user) return <GoogleAccess auth={auth} ready={authInitialized} />;
+  return <Ledger key={user.uid} user={user} />;
+}
+
+function Ledger({user}) {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState('TRANSACTION');
@@ -141,9 +137,7 @@ export default function App() {
   const [activeSettingTab, setActiveSettingTab] = useState('sync');
   const [appearance, setAppearance] = useState(readAppearance);
   
-  const [syncCode, setSyncCode] = useState(localStorage.getItem('finance_hub_sync_code') || '');
-  const { getCollectionRef, getDocRef } = useFirestoreRefs({ user, syncCode });
-  const [inputSyncCode, setInputSyncCode] = useState('');
+  const { getCollectionRef, getDocRef } = useFirestoreRefs({ user });
 
   const [formData, setFormData] = useState({});
   const [editingTxId, setEditingTxId] = useState(null);
@@ -152,8 +146,6 @@ export default function App() {
   const [useLinkedWallet, setUseLinkedWallet] = useState(false);
   
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
-  const [legacyMigrationInspection, setLegacyMigrationInspection] = useState(null);
-  const [isInspectingLegacyMigration, setIsInspectingLegacyMigration] = useState(false);
 
   const [selectedExpenseCategory, setSelectedExpenseCategory] = useState(null);
   const [, setExpandedTxId] = useState(null);
@@ -171,10 +163,9 @@ export default function App() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [annualRefreshTick, setAnnualRefreshTick] = useState(0);
 
-  const { categories, wallets, walletBalances, sixJars } = useFinanceSettings({ user, getDocRef, syncCode });
+  const { categories, wallets, walletBalances, sixJars } = useFinanceSettings({ user, getDocRef });
   const { transactions, transactionsReady, goals, budgets, fundRepayments, reimbursementLinks } = useMonthlyFinanceData({
     user,
-    syncCode,
     selectedYear,
     selectedMonth,
     getCollectionRef,
@@ -201,92 +192,9 @@ export default function App() {
     getCollectionRef,
   });
 
-  const dataSourceDiagnostics = useMemo(
-    () =>
-      buildDataSourceDiagnostics({
-        user,
-        syncCode,
-        selectedYear,
-        selectedMonth,
-        transactions,
-        wallets,
-        categories,
-        walletBalances,
-        goals,
-        budgets,
-      }),
-    [
-      user,
-      syncCode,
-      selectedYear,
-      selectedMonth,
-      transactions,
-      wallets,
-      categories,
-      walletBalances,
-      goals,
-      budgets,
-    ],
-  );
-
-  const legacyMigrationReadiness = useMemo(
-    () => getLegacyMigrationReadiness({ user, syncCode }),
-    [user, syncCode],
-  );
-
   const showToast = (message, type = 'success') => {
     setToast({ show: true, message, type });
     setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 4000);
-  };
-
-  const handleInspectLegacyMigration = async () => {
-    const inspectGate = canStartLegacyMigrationInspect({
-      user,
-      readiness: legacyMigrationReadiness,
-      isInspecting: isInspectingLegacyMigration,
-    });
-    if (!inspectGate.allowed) {
-      if (inspectGate.reason === 'not-ready') {
-        setLegacyMigrationInspection({
-          error: true,
-          message: LEGACY_MIGRATION_INSPECT_BLOCKED_MESSAGE,
-        });
-        showToast(LEGACY_MIGRATION_INSPECT_BLOCKED_MESSAGE, 'warning');
-      }
-      return;
-    }
-
-    setIsInspectingLegacyMigration(true);
-    setLegacyMigrationInspection(null);
-    try {
-      const result = await inspectLegacySyncMigration({
-        user,
-        syncCode,
-        currentYear: selectedYear,
-      });
-      setLegacyMigrationInspection(toLegacyMigrationUiInspectionState(result));
-      showToast('Đã hoàn tất kiểm tra migration (chỉ đọc).', 'success');
-    } catch (err) {
-      if (err instanceof LegacyMigrationNotReadyError) {
-        setLegacyMigrationInspection({
-          error: true,
-          message: LEGACY_MIGRATION_INSPECT_BLOCKED_MESSAGE,
-        });
-      } else if (err?.code === 'permission-denied') {
-        setLegacyMigrationInspection({
-          error: true,
-          message: 'Firestore từ chối quyền đọc. Kiểm tra đăng nhập và quy tắc bảo mật.',
-        });
-      } else {
-        setLegacyMigrationInspection({
-          error: true,
-          message: 'Không thể hoàn tất kiểm tra. Thử lại sau.',
-        });
-      }
-      showToast('Không thể kiểm tra dữ liệu cũ.', 'warning');
-    } finally {
-      setIsInspectingLegacyMigration(false);
-    }
   };
 
   const resetWalletBalance = async (wName) => {
@@ -847,51 +755,6 @@ export default function App() {
       } finally { setIsProcessing(false); }
     },
 
-    enableCloudSync: async () => {
-      if (!user || isProcessing) return;
-      setIsProcessing(true);
-      const newCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-      
-      try {
-        const collectionNames = [
-          ...getTransactionMonthCollectionNames(new Date().getFullYear()),
-          'goals', 'budgets', 'fundRepayments', 'reimbursementLinks',
-        ];
-        const snapshots = await Promise.all(collectionNames.map(async (name) => ({
-          name, snapshot: await getDocs(collection(db, 'artifacts', baseAppId, 'users', user.uid, name)),
-        })));
-        const copies = snapshots.flatMap(({ name, snapshot }) => snapshot.docs.map((item) => ({
-          name, id: item.id, data: item.data(),
-        })));
-        copies.push({ name: 'settings', id: 'general', data: { categories, wallets, walletBalances, ...(sixJars ? { sixJars: encodeJarSettings(sixJars) } : {}) } });
-
-        const chunkSize = 400;
-        for (let i = 0; i < copies.length; i += chunkSize) {
-          const batch = writeBatch(db);
-          for (const { name, id, data } of copies.slice(i, i + chunkSize)) {
-            batch.set(doc(db, 'artifacts', baseAppId, 'public', 'data', `sync_${newCode}_${name}`, id), data);
-          }
-          await batch.commit();
-        }
-
-        localStorage.setItem('finance_hub_sync_code', newCode);
-        setSyncCode(newCode);
-        showToast(`Đã tạo phòng đồng bộ: ${newCode}`, 'success');
-      } catch (error) {
-        console.error(error);
-        showToast('Lỗi khi tải dữ liệu lên đám mây!', 'warning');
-      }
-      setIsProcessing(false);
-    },
-    
-    joinCloudSync: () => {
-      if (!inputSyncCode.trim()) return;
-      const code = inputSyncCode.trim().toUpperCase();
-      localStorage.setItem('finance_hub_sync_code', code);
-      setSyncCode(code); 
-      setInputSyncCode('');
-      showToast(`Đã kết nối tới phòng: ${code}`, 'success');
-    }
   };
 
   // Các hàm quản lý Cài đặt
@@ -1216,7 +1079,6 @@ export default function App() {
          <div className="max-w-[1400px] mx-auto">
             <AppHeader
               greeting={greeting}
-              syncCode={syncCode}
               activeTab={activeTab}
               setActiveTab={setActiveTab}
               setActiveSettingTab={setActiveSettingTab}
@@ -1273,7 +1135,7 @@ export default function App() {
               comparisonReady={comparisonReady}
               sixJarsPanel={user && usesCurrentRules(selectedPeriod) ? (
                 <SixJarsPanel
-                  key={syncCode || user.uid}
+                  key={user.uid}
                   settings={sixJars}
                   categories={categories.EXPENSE}
                   plan={sixJarPlan}
@@ -1409,13 +1271,7 @@ export default function App() {
               cancelEdit={cancelEdit}
               auth={auth}
               user={user}
-              authInitialized={authInitialized}
-              showToast={showToast}
               isProcessing={isProcessing}
-              syncCode={syncCode}
-              setSyncCode={setSyncCode}
-              inputSyncCode={inputSyncCode}
-              setInputSyncCode={setInputSyncCode}
               dbActions={dbActions}
               settingsForm={settingsForm}
               setSettingsForm={setSettingsForm}
@@ -1434,12 +1290,7 @@ export default function App() {
               resetWalletBalance={resetWalletBalance}
               appearance={appearance}
               setAppearance={setAppearance}
-              dataSourceDiagnostics={dataSourceDiagnostics}
               walletBalanceDifferences={walletBalanceDifferences}
-              legacyMigrationReadiness={legacyMigrationReadiness}
-              legacyMigrationInspection={legacyMigrationInspection}
-              isInspectingLegacyMigration={isInspectingLegacyMigration}
-              onInspectLegacyMigration={handleInspectLegacyMigration}
             />
          )}
       </main>

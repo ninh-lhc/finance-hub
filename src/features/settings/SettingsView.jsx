@@ -1,10 +1,8 @@
 import {
-  Link2, Wallet, List, PiggyBank, Loader2, Sparkles, Trash2, Cloud, Laptop, Smartphone,
+  Link2, Wallet, List, PiggyBank, Loader2, Sparkles, Trash2, Cloud,
   Save, Plus, Edit2, RotateCcw, Landmark, Sun, Moon
 } from 'lucide-react';
-import GoogleUpgradeButton from '../../components/GoogleUpgradeButton.jsx';
-import DataSourceDiagnostics from './DataSourceDiagnostics.jsx';
-import LegacySyncMigrationPanel from './LegacySyncMigrationPanel.jsx';
+import { signOut } from 'firebase/auth';
 import utils from '../../utils/format.js';
 
 export default function SettingsView(props) {
@@ -14,12 +12,7 @@ export default function SettingsView(props) {
     cancelEdit,
     auth,
     user,
-    showToast,
     isProcessing,
-    syncCode,
-    setSyncCode,
-    inputSyncCode,
-    setInputSyncCode,
     dbActions,
     settingsForm,
     setSettingsForm,
@@ -38,13 +31,7 @@ export default function SettingsView(props) {
     resetWalletBalance,
     appearance,
     setAppearance,
-    dataSourceDiagnostics,
     walletBalanceDifferences = [],
-    legacyMigrationReadiness,
-    legacyMigrationInspection,
-    isInspectingLegacyMigration,
-    onInspectLegacyMigration,
-    authInitialized,
   } = props;
 
   return (
@@ -80,18 +67,15 @@ export default function SettingsView(props) {
 
         {activeSettingTab === 'sync' && (
           <div className="space-y-8 animate-in fade-in">
-            <div className="space-y-1"><h3 className="text-base font-black uppercase tracking-widest text-[#1B2559]">Đồng bộ đa thiết bị</h3><p className="text-[10px] text-gray-400 font-bold uppercase italic">Dùng chung dữ liệu mà không cần tạo tài khoản mật khẩu</p></div>
-
-            <DataSourceDiagnostics diagnostics={dataSourceDiagnostics} />
-
-            <LegacySyncMigrationPanel
-              readiness={legacyMigrationReadiness}
-              legacyMigrationInspection={legacyMigrationInspection}
-              isInspectingLegacyMigration={isInspectingLegacyMigration}
-              onInspect={onInspectLegacyMigration}
-            />
-
-            <GoogleUpgradeButton auth={auth} user={user} authInitialized={authInitialized} onToast={showToast} disabled={isProcessing} />
+            <div className="flex flex-wrap items-center gap-4 rounded-3xl bg-indigo-50/50 p-5">
+              <Cloud className="text-indigo-500" />
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-[#1B2559]">Đồng bộ qua Google</h3>
+                <p className="break-all text-sm font-semibold my-1">{user.email}</p>
+                <p className="text-sm text-gray-500">Đăng nhập cùng tài khoản này trên điện thoại và máy tính để dùng chung sổ.</p>
+              </div>
+              <button disabled={isProcessing} onClick={() => signOut(auth)} className="text-sm font-bold text-indigo-600 p-3">Đăng xuất</button>
+            </div>
 
             <div className="p-6 bg-indigo-50/50 rounded-[24px] border border-indigo-100 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
@@ -113,26 +97,6 @@ export default function SettingsView(props) {
               </button>
             </div>
 
-            {syncCode ? (
-              <div className="bg-[#111C44] rounded-[32px] p-10 text-center relative overflow-hidden shadow-2xl">
-                <Cloud size={48} className="text-[#05CD99] mx-auto mb-4" />
-                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-2">Mã phòng hiện tại</p>
-                <div className="text-4xl md:text-5xl font-black text-white tracking-[0.2em] my-6 bg-white/10 py-4 px-8 rounded-3xl inline-block border border-white/20">{syncCode}</div>
-                <p className="text-[11px] text-gray-300 font-medium max-w-sm mx-auto mb-8">Hãy nhập mã này trên thiết bị khác để dùng chung dữ liệu.</p>
-                <button onClick={() => { localStorage.removeItem('finance_hub_sync_code'); setSyncCode(''); showToast('Đã ngắt kết nối đồng bộ', 'success'); }} className="text-red-400 hover:text-white border border-red-400/20 px-6 py-3 rounded-2xl text-[9px] font-black uppercase">Ngắt kết nối phòng</button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                <div className="bg-[#F8F9FA] rounded-[32px] p-8 border border-gray-100 flex flex-col justify-between">
-                  <div><Laptop size={24} className="text-[#4318FF] mb-4"/><h4 className="text-sm font-black text-[#1B2559] uppercase tracking-widest mb-3">Tạo mới mã phòng</h4><p className="text-xs text-gray-500 mb-6 leading-relaxed">Hệ thống sẽ tải toàn bộ lịch sử 5 năm lên Đám mây để các thiết bị khác tải về.</p></div>
-                  <button onClick={dbActions.enableCloudSync} disabled={isProcessing} className="w-full py-4 bg-[#4318FF] text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] shadow-lg flex items-center justify-center gap-2">{isProcessing ? <Loader2 size={16} className="animate-spin" /> : <><Cloud size={16}/> TẠO MÃ ĐỒNG BỘ</>}</button>
-                </div>
-                <div className="bg-[#F8F9FA] rounded-[32px] p-8 border border-gray-100 flex flex-col justify-between">
-                  <div><Smartphone size={24} className="text-[#05CD99] mb-4"/><h4 className="text-sm font-black text-[#1B2559] uppercase tracking-widest mb-3">Kết nối mã có sẵn</h4><p className="text-xs text-gray-500 mb-6 leading-relaxed">Nếu bạn đã có mã phòng từ máy tính, hãy nhập vào đây để đồng bộ ngay lập tức.</p></div>
-                  <div><input type="text" placeholder="Nhập mã phòng..." className="w-full p-4 mb-3 bg-white rounded-2xl font-black text-center uppercase tracking-[0.2em] outline-none text-[#1B2559]" value={inputSyncCode} onChange={(e) => setInputSyncCode(e.target.value)} maxLength={6} /><button onClick={dbActions.joinCloudSync} className="w-full py-4 bg-[#05CD99] text-white rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] shadow-lg">KẾT NỐI NGAY</button></div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 

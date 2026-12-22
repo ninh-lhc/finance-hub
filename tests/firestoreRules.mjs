@@ -57,7 +57,7 @@ async function main() {
       await testEnv.withSecurityRulesDisabled(async ctx => {
         await setDoc(doc(ctx.firestore(), ...path), {date:'2026-11-20',amount:10});
       });
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const old = doc(db,...path);
       const current = doc(db,...base,'transactions_2026_12','current');
       await assertSucceeds(getDoc(old));
@@ -71,19 +71,19 @@ async function main() {
     });
 
     await runCase('user A can write settings/general', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'settings', 'general');
       await assertSucceeds(setDoc(ref, { wallets: ['Tiền mặt'] }, { merge: true }));
     });
 
     await runCase('user A can read settings/general', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'settings', 'general');
       await assertSucceeds(getDoc(ref));
     });
 
     await runCase('user A can write monthly transaction', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -97,7 +97,7 @@ async function main() {
     });
 
     await runCase('user A can read nested transaction', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -111,43 +111,43 @@ async function main() {
     });
 
     await runCase('user A can write goals', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'goals', 'goal-1');
       await assertSucceeds(setDoc(ref, { name: 'Mục tiêu', target: 1000 }));
     });
 
     await runCase('user A can read goals', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'goals', 'goal-1');
       await assertSucceeds(getDoc(ref));
     });
 
     await runCase('user A can write budgets', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'budgets', 'budget-1');
       await assertSucceeds(setDoc(ref, { category: 'Ăn uống', amount: 500 }));
     });
 
     await runCase('user A can read budgets', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'budgets', 'budget-1');
       await assertSucceeds(getDoc(ref));
     });
 
     await runCase('user A cannot read user B settings', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-b', 'settings', 'general');
       await assertFails(getDoc(ref));
     });
 
     await runCase('user A cannot write user B settings', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-b', 'settings', 'general');
       await assertFails(setDoc(ref, { wallets: [] }));
     });
 
     await runCase('user A cannot read user B transaction', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -161,7 +161,7 @@ async function main() {
     });
 
     await runCase('user A cannot write user B transaction', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -175,17 +175,17 @@ async function main() {
     });
 
     await runCase('user B cannot read user A settings', async () => {
-      const db = testEnv.authenticatedContext('user-b').firestore();
+      const db = testEnv.authenticatedContext('user-b', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', 'user-a', 'settings', 'general');
       await assertFails(getDoc(ref));
     });
 
-    await runCase('anonymous authenticated UID can read/write own path', async () => {
+    await runCase('anonymous authenticated UID cannot read/write own path', async () => {
       const anonUid = 'anon-device-b';
-      const db = testEnv.authenticatedContext(anonUid).firestore();
+      const db = testEnv.authenticatedContext(anonUid, {firebase:{sign_in_provider:'anonymous'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'users', anonUid, 'settings', 'general');
-      await assertSucceeds(setDoc(ref, { wallets: ['Ví'] }, { merge: true }));
-      await assertSucceeds(getDoc(ref));
+      await assertFails(setDoc(ref, { wallets: ['Ví'] }, { merge: true }));
+      await assertFails(getDoc(ref));
     });
 
     await runCase('anonymous authenticated UID cannot access other UID', async () => {
@@ -197,13 +197,13 @@ async function main() {
     });
 
     await runCase('user A cannot read wrong app namespace', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', 'other-app', 'users', 'user-a', 'settings', 'general');
       await assertFails(getDoc(ref));
     });
 
     await runCase('user A cannot write wrong app namespace', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', 'other-app', 'users', 'user-a', 'settings', 'general');
       await assertFails(setDoc(ref, { wallets: [] }));
     });
@@ -237,7 +237,7 @@ async function main() {
     });
 
     await runCase('authenticated user A cannot read public sync settings', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -251,7 +251,7 @@ async function main() {
     });
 
     await runCase('authenticated user A cannot write public sync settings', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(
         db,
         'artifacts',
@@ -293,13 +293,13 @@ async function main() {
     });
 
     await runCase('authenticated user cannot read root collection outside artifacts', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'other-root', 'doc-1');
       await assertFails(getDoc(ref));
     });
 
     await runCase('authenticated user cannot write artifacts/other path', async () => {
-      const db = testEnv.authenticatedContext('user-a').firestore();
+      const db = testEnv.authenticatedContext('user-a', {firebase:{sign_in_provider:'google.com'}}).firestore();
       const ref = doc(db, 'artifacts', APP_ID, 'other', 'leafDoc');
       await assertFails(setDoc(ref, { x: 1 }));
     });

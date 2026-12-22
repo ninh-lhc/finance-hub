@@ -2,24 +2,16 @@ import { useCallback } from 'react';
 import { collection, doc } from 'firebase/firestore';
 import { db, baseAppId } from '../services/firebase/config.js';
 
-export default function useFirestoreRefs({ user, syncCode }) {
-  const userId = user?.uid || 'anonymous';
+export default function useFirestoreRefs({ user }) {
+  const userId = user.uid;
 
   const getCollectionRef = useCallback((colName) => {
-    if (syncCode) {
-        return collection(db, 'artifacts', baseAppId, 'public', 'data', `sync_${syncCode}_${colName}`);
-    } else {
-        return collection(db, 'artifacts', baseAppId, 'users', userId, colName);
-    }
-  }, [syncCode, userId]);
+    return collection(db, 'artifacts', baseAppId, 'users', userId, colName);
+  }, [userId]);
 
   const getDocRef = useCallback((colName, id) => {
-    if (syncCode) {
-        return doc(db, 'artifacts', baseAppId, 'public', 'data', `sync_${syncCode}_${colName}`, id);
-    } else {
-        return doc(db, 'artifacts', baseAppId, 'users', userId, colName, id);
-    }
-  }, [syncCode, userId]);
+    return doc(db, 'artifacts', baseAppId, 'users', userId, colName, id);
+  }, [userId]);
 
   return { getCollectionRef, getDocRef };
 }
