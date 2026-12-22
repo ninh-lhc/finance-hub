@@ -76,7 +76,7 @@ export async function lockFundRepayment({
     }
     const goal = (await transaction.get(getDocRef('goals', goalId))).data();
     if (!goal) throw new Error('Repayment goal no longer exists');
-    transaction.set(getDocRef('settings','receiptState'), {revision:increment(1)}, {merge:true});
+    transaction.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[payDate.slice(0,7)]}, {merge:true});
     writeFundPayment(transaction, {
       getCollectionRef, getDocRef, repaymentRef, goalId, amount, debtYear, debtMonth, payDate,
       kind, sourceWallet, destinationWallet: goal.wallet || destinationWallet, createdAt: new Date().toISOString(),
@@ -135,6 +135,7 @@ export async function lockMonthlyFundRepayment({ getCollectionRef, getDocRef, pl
         goalBalanceRevision: goal.balanceRevision || '',
       });
     });
+    transaction.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[payDate.slice(0,7)]}, {merge:true});
     transaction.set(stateRef, { latestPayment: monthlyRef.id });
   });
 }

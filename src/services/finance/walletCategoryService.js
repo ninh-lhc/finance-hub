@@ -79,6 +79,7 @@ export async function saveWalletToFirestore({
         }
       });
 
+      batch.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[]}, {merge:true});
       await batch.commit();
       return { outcome: 'renamed' };
     }
@@ -169,6 +170,7 @@ export async function saveCategoryToFirestore({
         { categories: newCategories, ...(renamedJars ? { sixJars: encodeJarSettings(renamedJars) } : {}) },
         { merge: true },
       );
+      batch.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[]}, {merge:true});
       await batch.commit();
       return { outcome: 'renamed' };
     }

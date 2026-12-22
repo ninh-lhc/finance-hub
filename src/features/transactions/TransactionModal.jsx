@@ -117,7 +117,7 @@ export default function TransactionModal(props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#111C44]/60 backdrop-blur-md p-4 animate-in fade-in duration-300">
-      <div className="bg-white w-full max-w-sm rounded-[32px] shadow-2xl p-6 sm:p-8 border border-gray-100 animate-in zoom-in-95 max-h-[92vh] overflow-y-auto custom-scrollbar overscroll-contain flex flex-col">
+      <div className="transaction-form bg-white w-full max-w-sm rounded-[32px] shadow-2xl p-6 sm:p-8 border border-gray-100 animate-in zoom-in-95 max-h-[92dvh] overflow-y-auto custom-scrollbar overscroll-contain flex flex-col">
 
         <div className="flex justify-between items-center mb-6 flex-shrink-0">
           <h3 className="text-xs font-black text-[#1B2559] uppercase tracking-widest italic">
@@ -224,7 +224,7 @@ export default function TransactionModal(props) {
                         id: line.id, amount: line.id === id ? utils.parseInputNumber(event.target.value) : line.amount
                       })))} />
                     {receiptPlan.difference < 0 && amount + receiptPlan.difference > 0 && (
-                      <button type="button" className="text-indigo-600 font-semibold" onClick={() => updatePicks(lines.map(line => ({
+                      <button type="button" className="text-indigo-600 font-semibold min-h-10" onClick={() => updatePicks(lines.map(line => ({
                         id: line.id, amount: line.amount + (line.id === id ? receiptPlan.difference : 0)
                       })))}>Trừ thiếu</button>
                     )}

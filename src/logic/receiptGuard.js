@@ -44,11 +44,11 @@ export function validateReceiptChange(rows, links, id, next, manualTarget) {
 }
 
 // Firestore retries must compare with the SAME revision that preceded the history read.
-export async function checkReceiptRevision(transaction, guard) {
+export async function checkReceiptRevision(transaction, guard, periods = []) {
   if (!guard) return;
   const current = (await transaction.get(guard.ref)).data()?.revision || 0;
   if (current !== guard.revision) throw conflict();
-  transaction.set(guard.ref, {revision: current + 1});
+  transaction.set(guard.ref, {revision: current + 1, periods});
 }
 
 // Validate the entire file before the first chunk is written. A receipt can precede its purchase in CSV order.

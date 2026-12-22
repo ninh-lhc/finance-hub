@@ -8,10 +8,12 @@
 - [x] Đối chiếu số dư từng ví với lịch sử. Khi có số dư đầu kỳ đã ghi, dùng sổ để loại ảnh hưởng của điều chỉnh ngoài sổ. Khi thiếu mốc, ghi rõ số ước tính và chênh lệch.
 - [x] Tách phần tải lịch sử khỏi App. Báo cáo năm dùng lại các tháng đã tải, chỉ truy vấn thêm khi kỳ so sánh nằm ngoài lịch sử.
 - [x] Tách tên khoản chi và ô phân bổ thành hai dòng ở màn hình nhận lại tiền.
+- [x] Đã kiểm tra Tổng quan và Nhận lại tiền trên Edge 320, 390 và 1440 px với ghi chú dài và chế độ tối. Đã thử nhập số ở 320 × 430 px để mô phỏng phần màn hình còn lại khi mở bàn phím. Chưa thử trên điện thoại vật lý.
+- [x] Đo số truy vấn lịch sử bằng Firestore mô phỏng. Lần đầu 84 tháng, lưu thông thường 1 tháng, chuyển kỳ 2 tháng. Tải lại đầy đủ khi mất phiên bản, đổi tài khoản hoặc sửa hàng loạt. Chưa đo chi phí thực tế.
+- [x] Kiểm tra khóa tháng 11 trong trình giả lập Firestore. Đạt 28/28 kiểm thử quy tắc.
+- [x] Đối chiếu số học từ ảnh tháng 12. Tổng còn lại của sáu hũ bằng tổng ví khả dụng. Đây là kiểm tra tại thời điểm chụp.
 
 ## Cần tiếp tục
 
-- [ ] Kiểm tra trực quan Tổng quan và Nhận lại tiền ở chiều rộng 320, 390 và 1440 px. Thử thêm bàn phím số, ghi chú dài và chế độ tối. Môi trường hiện tại chỉ kiểm tra được HTML.
-- [ ] Đối chiếu quy tắc Firestore đang chạy sau khi đăng nhập Firebase CLI. Xác minh đồng bộ cũ trước khi áp dụng khóa tháng 11. Không triển khai nguyên bộ quy tắc nếu còn dùng đường dẫn đồng bộ công khai.
-- [ ] Đo lại số lượt đọc Firestore khi lưu. Phần tải lịch sử ban đầu và làm mới vẫn quét tối đa 84 tháng. Cần giữ kiểm tra phiên bản sổ khi tối ưu.
-- [ ] Nếu thiếu cả giao dịch đầu kỳ và lịch sử điều chỉnh, chỉ xác nhận số dư quá khứ sau khi đối chiếu sao kê. Không tự tạo giao dịch bù.
+- [ ] Đối chiếu quy tắc đang chạy sau khi đăng nhập Firebase CLI. Dự án còn đường dẫn đồng bộ công khai. Kiểm tra tài khoản nào còn dùng trước khi triển khai quy tắc khóa tháng 11, tránh ngắt đồng bộ.
+- [ ] Đối chiếu số dư cuối ngày 30/11/2026 theo từng ví với sao kê hoặc số dư người dùng xác nhận và bản ghi giao dịch. Chưa có sao kê trong dự án. Khi thiếu số dư đầu kỳ và lịch sử điều chỉnh, không tự tạo giao dịch bù.

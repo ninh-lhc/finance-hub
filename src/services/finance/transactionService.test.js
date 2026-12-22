@@ -57,7 +57,9 @@ it('writes one receipt, its matching link and one wallet increment atomically', 
     payload: {type:'INCOME',category:'Thu nợ/Hoàn ứng',amount:920000,date:'2027-01-02',wallet:'Cash',commissionFor:'bill',confirmedCommission:20000},
     receiptExpenseId:'bill'
   });
-  expect(transaction.set).toHaveBeenCalledTimes(3);
+  expect(transaction.set).toHaveBeenCalledTimes(4);
+  expect(transaction.set).toHaveBeenCalledWith({collection:'settings',id:'receiptState'},
+    {revision:{increment:1},periods:['2027-01']},{merge:true});
   expect(transaction.set).toHaveBeenCalledWith({collection:'reimbursementLinks',id:'newReceipt'},{receiptKey:'newReceipt',expenseKey:'bill'});
   expect(transaction.set).toHaveBeenCalledWith({collection:'settings',id:'general'},{walletBalances:{Cash:{increment:920000}}},{merge:true});
 });

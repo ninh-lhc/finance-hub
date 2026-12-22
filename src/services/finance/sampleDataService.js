@@ -32,6 +32,7 @@ export async function generateSampleDataInFirestore({
     batch.set(getDocRef('settings', 'general'), { walletBalances: wbUpdates }, { merge: true });
   }
 
+  batch.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[]}, {merge:true});
   await batch.commit();
   return {
     transactionCount: plan.writes.length,
@@ -70,6 +71,7 @@ export async function clearSampleDataFromFirestore({
     const chunk = refsToDelete.slice(i, i + SAMPLE_DELETE_CHUNK_SIZE);
     const batch = writeBatch(db);
     chunk.forEach((ref) => batch.delete(ref));
+    batch.set(getDocRef('settings','receiptState'), {revision:increment(1),periods:[]}, {merge:true});
     await batch.commit();
   }
 

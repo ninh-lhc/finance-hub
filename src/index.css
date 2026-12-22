@@ -188,3 +188,8 @@ html.dark .app-shell {
 .tone-average { background-color: #6D28D9; }
 html.dark .expense-ink { color: #FF9B94 !important; }
 html.dark .text-\[\#157A45\] { color: #6EE7B7; }
+
+html.dark .transaction-form .text-indigo-600 { color: #c4b5fd; }
+html.dark .transaction-form .text-teal-600 { color: #5eead4; }
+html.dark .transaction-form .text-orange-600 { color: #fdba74; }
+html.dark .transaction-form .text-slate-500 { color: #cbd5e1; }

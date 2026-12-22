@@ -1,4 +1,4 @@
-import useTransactionHistory, { readTransactionHistory } from './hooks/useTransactionHistory.js';
+import useTransactionHistory from './hooks/useTransactionHistory.js';
 import { closingBalances } from './logic/walletHistory.js';
 import { ARCHIVE_MESSAGE, isArchive, usesCurrentRules } from './logic/ledgerPeriod.js';
 import { validateImportedReceipts, validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
@@ -101,15 +101,16 @@ function goalSaveError(result) {
 // ==========================================
 // MAIN APP COMPONENT
 // ==========================================
-async function offerFundAdjustment({ payload, goals, fundRepayments, reimbursementLinks, getCollectionRef, getDocRef }) {
+async function offerFundAdjustment({ payload, history, goals, fundRepayments, reimbursementLinks, getCollectionRef, getDocRef }) {
   const date = String(payload.date || '');
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7)) - 1;
   if (!year || month < 0) return;
 
   if (payload.category !== 'Thu nợ/Hoàn ứng' || !goals.some(isEmergencyGoal)) return;
-  const history = await readTransactionHistory(getCollectionRef, date.slice(0, 7));
-  const known = history.flatMap((entry) => entry.transactions).filter((transaction) => transaction.date <= date);
+  // The receipt was saved against this exact history revision.
+  const known = history.flatMap(entry => entry.transactions)
+    .filter(row => row.date <= date && row.id !== payload.id).concat(payload);
   const receipt = buildFinanceContext(known, goals, reimbursementLinks).receipt(payload);
   if (!receipt?.matched) return;
   const unpaid = unpaidHelpedLocks({ transactions: known, goals, repayments: fundRepayments });
@@ -744,6 +745,7 @@ export default function App() {
         try {
           await offerFundAdjustment({
             payload: { ...payload, id: savedTransactionId },
+            history: transactionHistory?.history || [],
             goals,
             fundRepayments,
             reimbursementLinks,
@@ -1052,6 +1054,7 @@ export default function App() {
        form: settingsForm,
        editingId,
      });
+     if (result.outcome === 'renamed') setAnnualRefreshTick(v => v + 1);
      cancelEdit();
      showToast(
        result.outcome === 'renamed' ? 'Cập nhật tên ví thành công!' : 'Đã thêm ví mới!',

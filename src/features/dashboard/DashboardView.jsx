@@ -778,17 +778,17 @@ export default function DashboardView(props) {
               </div>
             ) : (
               (logic.grossRows || logic.monthData).slice(0, 4).map((item) => (
-                <div key={item.id} onClick={() => handleEditTransaction(item)} className="flex items-center justify-between p-3 border border-gray-50 rounded-2xl bg-[#F8F9FA] hover:bg-white hover:shadow-sm transition-all cursor-pointer min-h-11">
+                <div key={item.id} onClick={() => handleEditTransaction(item)} className="flex flex-col items-stretch gap-2 min-[420px]:flex-row min-[420px]:items-center justify-between p-3 border border-gray-50 rounded-2xl bg-[#F8F9FA] hover:bg-white hover:shadow-sm transition-all cursor-pointer min-h-11">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-[14px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${logic.getCategoryColor(item.category)}15`, color: logic.getCategoryColor(item.category) }}>
                       {item.category.includes('Chuyển khoản') ? <ArrowRightLeft size={16} /> : item.type === 'INCOME' ? <ArrowUpRight size={16} /> : <ArrowDownLeft size={16} />}
                     </div>
-                    <div className="truncate">
-                      <p className="text-[11px] font-black text-[#1B2559] uppercase truncate">{item.note || item.category}</p>
+                    <div className="min-w-0 break-words">
+                      <p className="text-[11px] font-black text-[#1B2559] uppercase break-words">{item.note || item.category}</p>
                       <p className="text-[9px] font-bold text-gray-400 uppercase mt-0.5">{utils.formatDisplayDate(item.date)} - {item.category}</p>
                     </div>
                   </div>
-                  <span className={`text-xs font-black whitespace-nowrap ${item.type === 'INCOME' ? 'text-[#05CD99]' : 'text-[#EE5D50]'}`}>{item.type === 'INCOME' ? '+' : '-'}{utils.formatVND(item.amount)}</span>
+                  <span className={`text-right text-xs font-black whitespace-nowrap ${item.type === 'INCOME' ? 'text-[#05CD99]' : 'text-[#EE5D50]'}`}>{item.type === 'INCOME' ? '+' : '-'}{utils.formatVND(item.amount)}</span>
                 </div>
               ))
             )}

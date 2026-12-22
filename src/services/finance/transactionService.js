@@ -11,6 +11,13 @@ import {
 } from '../../logic/transactionBalance.js';
 import { netGoalDeltas, readGoalBalanceLink } from '../../logic/goalMovement.js';
 
+// Publish the affected months in the same atomic write as the wallet changes.
+async function markHistoryChange(tx, getDocRef, guard, rows) {
+  const periods = [...new Set(rows.map(row => row.date?.slice(0,7)).filter(Boolean))];
+  if (guard) return checkReceiptRevision(tx, guard, periods);
+  tx.set(getDocRef('settings', 'receiptState'), {revision:increment(1), periods}, {merge:true});
+}
+
 function applyWalletBalanceIncrements(batch, settingsRef, impacts) {
   const wbUpdates = {};
   for (const [w, delta] of impacts) {
@@ -112,6 +119,7 @@ export async function saveTransactionToFirestore({
     });
     await runTransaction(db, async (transaction) => {
       const goals = await readLinkedGoals(transaction, getDocRef, [outgoing, incoming]);
+      await markHistoryChange(transaction, getDocRef, null, [outgoing]);
       transaction.set(txOutRef, stampGoalRevision(outgoing, goals));
       transaction.set(txInRef, stampGoalRevision(incoming, goals));
       applyWalletBalanceIncrements(transaction, settingsRef, impacts);
@@ -136,7 +144,7 @@ export async function saveTransactionToFirestore({
     if (next.goalId && previous?.goalId === next.goalId) {
       next.goalBalanceRevision = previous.goalBalanceRevision || '';
     }
-    await checkReceiptRevision(transaction, receiptGuard);
+    await markHistoryChange(transaction, getDocRef, receiptGuard, previous ? [previous,next] : [next]);
     if (originalRef && previousCollection !== actualCol) transaction.delete(originalRef);
     transaction.set(destinationRef, next);
     if (receiptExpenseId) {
@@ -201,13 +209,12 @@ export async function deleteTransactionFromFirestore({
         ? sum + (readGoalBalanceLink(row,goal).goalDelta || 0) : sum, 0);
       if (reversal > goal.amount) throw conflict('Quỹ không còn đủ tiền để hoàn tác.');
     }
-    await checkReceiptRevision(batch, receiptGuard);
+    await markHistoryChange(batch, getDocRef, receiptGuard, rows);
     for (const lock of locks) batch.delete(lock.ref);
     for (const snapshot of snapshots) batch.delete(snapshot.ref);
     if (rows.some(row => row.category === 'Thu nợ/Hoàn ứng')) batch.delete(getDocRef('reimbursementLinks', documentId));
     const repaymentId = rows.find((row) => row.fundRepaymentId)?.fundRepaymentId;
     if (repaymentId && !locks.length) {
-      batch.set(getDocRef('settings','receiptState'), {revision:increment(1)}, {merge:true});
       batch.delete(getDocRef('fundRepayments', repaymentId));
       batch.set(getDocRef('fundRepayments', 'borrow_state'), {
         latestPayment: doc(getCollectionRef('fundRepayments')).id,
