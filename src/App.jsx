@@ -1,3 +1,4 @@
+import useTransactionHistory, { readTransactionHistory } from './hooks/useTransactionHistory.js';
 import { closingBalances } from './logic/walletHistory.js';
 import { ARCHIVE_MESSAGE, isArchive, usesCurrentRules } from './logic/ledgerPeriod.js';
 import { validateImportedReceipts, validateReceiptChange, checkReceiptRevision, conflict } from './logic/receiptGuard.js';
@@ -100,16 +101,6 @@ function goalSaveError(result) {
 // ==========================================
 // MAIN APP COMPONENT
 // ==========================================
-async function readTransactionHistory(getCollectionRef, throughMonth) {
-  return Promise.all(getTransactionMonthCollectionNames(new Date().getFullYear())
-    .map((name) => ({ name, period: name.slice('transactions_'.length).replace('_', '-') }))
-    .filter(({ period }) => !throughMonth || period <= throughMonth)
-    .map(async ({ name, period }) => {
-      const snap = await getDocs(getCollectionRef(name));
-      return { period, cached: snap.metadata.fromCache, transactions: snap.docs.map((item) => ({ id: item.id, ...item.data() })) };
-    }));
-}
-
 async function offerFundAdjustment({ payload, goals, fundRepayments, reimbursementLinks, getCollectionRef, getDocRef }) {
   const date = String(payload.date || '');
   const year = Number(date.slice(0, 4));
@@ -187,6 +178,9 @@ export default function App() {
     selectedMonth,
     getCollectionRef,
   });
+  const {transactionHistory, history} = useTransactionHistory({
+    user, getDocRef, getCollectionRef, annualRefreshTick, selectedYear, selectedMonth, transactionsReady, transactions,
+  });
   const {
     annualTransactions,
     previousBoundaryTransactions,
@@ -197,8 +191,8 @@ export default function App() {
     previousYearReady,
     samePeriodReady,
   } = useAnnualTransactions({
+    history,
     user,
-    syncCode,
     activeTab,
     selectedYear,
     selectedMonth,
@@ -322,25 +316,6 @@ export default function App() {
   // ==========================================
   // 6. BUSINESS LOGIC (USEMEMO)
   // ==========================================
-  const [transactionHistory, setTransactionHistory] = useState(null);
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    getDoc(getDocRef('settings', 'receiptState')).then(async snapshot => {
-      const history = await readTransactionHistory(getCollectionRef);
-      const cached = snapshot.metadata.fromCache || history.some(entry => entry.cached);
-      const revision = cached ? null : snapshot.data()?.revision || 0;
-      if (active) setTransactionHistory({ source: getCollectionRef, history, revision });
-    }).catch((error) => console.error('Không tải được lịch sử giao dịch', error));
-    return () => { active = false; };
-  }, [user, getCollectionRef, getDocRef, annualRefreshTick]);
-
-  const history = useMemo(() => {
-    if (transactionHistory?.source !== getCollectionRef) return null;
-    if (!transactionsReady) return transactionHistory.history;
-    const period = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
-    return transactionHistory.history.map((entry) => entry.period === period ? { period, transactions } : entry);
-  }, [transactionHistory, getCollectionRef, selectedYear, selectedMonth, transactionsReady, transactions]);
   async function prepareReceiptGuard(id, next, manualTarget) {
     if (!history || transactionHistory.revision == null) throw conflict('Đang đồng bộ sổ. Vui lòng thử lại sau.');
     const [links, payments] = await Promise.all([
@@ -525,7 +500,7 @@ export default function App() {
     [transactions, searchQuery, filterType, filterWallet, filterCategory],
   );
 
-  const logic = { historical, closingReady: !historical || !!closing, ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
+  const logic = { historyDifferences: closing?.differences, historical, closingReady: !historical || !!closing, ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
   // AI Cố vấn
   const generateDashboardAdvice = () => {
@@ -1036,8 +1011,9 @@ export default function App() {
             const skippedErrors = parsed.errors.length;
             let importMessage = `Đã nhập ${validCount} giao dịch.`;
             if (deduped.skipped > 0) importMessage += ` Bỏ qua ${deduped.skipped} dòng trùng.`;
+            if (deduped.uncertain) importMessage += ' Có ' + deduped.uncertain + ' khoản nhận giống nhau thiếu giờ tạo gốc. Vui lòng đối chiếu.';
             if (skippedErrors > 0) importMessage += ` Bỏ qua ${skippedErrors} dòng lỗi.`;
-            showToast(importMessage, skippedErrors > 0 ? 'warning' : 'success');
+            showToast(importMessage, skippedErrors > 0 || deduped.uncertain ? 'warning' : 'success');
             setAnnualRefreshTick(v => v + 1);
         } catch (err) {
             console.error(err);

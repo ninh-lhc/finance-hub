@@ -1,3 +1,4 @@
+import { refundLedger } from './personalRefunds.js';
 import {describe, it, expect} from 'vitest';
 import {deriveFinanceLogic} from './deriveFinance.js';
 import {closingBalances} from './walletHistory.js';
@@ -42,6 +43,7 @@ describe('wallet and receipt boundaries', () => {
     const result = omitImportedDuplicates(csv({...receipt,id:'copy'},other),[advance,receipt]);
     expect(result.rows.map(row=>row.id)).toEqual(['other']);
     expect(result.skipped).toBe(1);
+    expect(result.uncertain).toBe(1);
     expect(omitImportedDuplicates(csv(receipt,{...receipt,id:'copy'})).skipped).toBe(1);
   });
   it('checks all receipts before import, even across months and multiple IDs', () => {
@@ -51,4 +53,29 @@ describe('wallet and receipt boundaries', () => {
     expect(()=>validateImportedReceipts([],csv(receipt,advance),[])).not.toThrow();
     expect(()=>validateImportedReceipts([],csv(receipt),[])).toThrow();
   });
+});
+
+it('round-trips two equal instalments while skipping a renamed copy of the first', () => {
+  const first = {...receipt,amount:450000,createdAt:'2026-12-06T08:00:00Z',
+    receiptParts:[{id:'a',amount:450000,advance:true}]};
+  const second = {...first,id:'r2',createdAt:'2026-12-06T15:00:00Z'};
+  const {rows,skipped} = omitImportedDuplicates(csv(advance,first,second,{...first,id:'copy'}));
+  expect(skipped).toBe(1);
+  expect(rows).toHaveLength(3);
+  expect(() => validateImportedReceipts([],rows,[])).not.toThrow();
+  expect(buildFinanceContext(rows.map(row=>({...row.data,id:row.id}))).outstandingAt()).toBe(0);
+});
+it('does not rewrite archived expenses or income in the reporting projection', () => {
+  const expense = {...advance,date:'2026-11-01',category:'Mua sắm'};
+  const refund = {...receipt,category:'Hoàn chi cá nhân',date:'2026-11-15',
+    receiptParts:[{id:'a',advance:false,amount:900000}]};
+  const rows = [expense,refund];
+  expect(refundLedger(rows).project(rows)).toEqual(rows);
+});
+it('isolates manual changes only when the wallet has a recorded starting balance', () => {
+  const result = closingBalances({period:'2026-11',walletBalances:{Bank:130,Cash:50},goals:[],
+    history:[{period:'2026-11',transactions:[{type:'INCOME',wallet:'Bank',category:'Số dư đầu kỳ',amount:100}]},
+      {period:'2026-12',transactions:[{type:'INCOME',wallet:'Bank',amount:20}]}]});
+  expect(result.walletBalances).toEqual({Bank:100,Cash:50});
+  expect(result.differences).toEqual([{wallet:'Bank',difference:10,hasOpening:true},{wallet:'Cash',difference:50,hasOpening:false}]);
 });

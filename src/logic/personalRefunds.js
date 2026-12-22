@@ -28,11 +28,11 @@ export function refundLedger(rows, excludeId) {
   const purchases = new Map();
   const parts = new Map();
   for (const transaction of rows) {
-    if (eligiblePurchase(transaction)) purchases.set(transaction.id, {
+    if (usesCurrentRules(transaction.date) && eligiblePurchase(transaction)) purchases.set(transaction.id, {
       transaction, received: 0, remaining: Number(transaction.amount), sameMonth: 0,
     });
   }
-  const receipts = rows.filter(row => row.type === 'INCOME' && (row.category === PERSONAL_REFUND || (row.category === PASS_THROUGH_INCOME && row.receiptParts?.length)) && row.id !== excludeId)
+  const receipts = rows.filter(row => usesCurrentRules(row.date) && row.type === 'INCOME' && (row.category === PERSONAL_REFUND || (row.category === PASS_THROUGH_INCOME && row.receiptParts?.length)) && row.id !== excludeId)
     .sort((a,b) => a.date.localeCompare(b.date) || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
   for (const row of receipts) {
     let principal = 0, discount = 0;
@@ -56,6 +56,7 @@ export function refundLedger(rows, excludeId) {
   }
   function project(list = []) {
     return list.map(row => {
+      if (!usesCurrentRules(row.date)) return row;
       const discount = row.type === 'EXPENSE' && purchases.get(row.id)?.sameMonth;
       if (discount) return { ...row, amount: Number(row.amount) - discount, sourceReceipt: row };
       if (row.category === PASS_THROUGH_INCOME && parts.get(row.id)?.principal && !row.sourceReceipt) {

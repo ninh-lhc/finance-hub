@@ -365,6 +365,7 @@ export function parseFinanceCsv(csvText, options = {}) {
     rows.push({
       col: colName,
       ...(metadata.id ? { id: metadata.id } : {}),
+      ...(metadata.id && !metadata.data?.createdAt ? { missingCreatedAt: true } : {}),
       data: {
         type,
         category,
@@ -453,25 +454,37 @@ function receiptKey(row) {
 export function omitImportedDuplicates(rows, existingTransactions = []) {
   const existing = existingTransactions || [];
   const seen = new Set(existing.map(transactionImportKey));
-  const receipts = new Set(existing.map(receiptKey).filter(Boolean));
+  const receipts = new Map();
+  function remember(key, stamp) {
+    if (!key) return;
+    if (!receipts.has(key)) receipts.set(key, new Set());
+    receipts.get(key).add(stamp || '');
+  }
+  existing.forEach(row => remember(receiptKey(row), row.createdAt));
   const ids = new Set(existing.map((transaction) => transaction.id).filter(Boolean));
   const seenLegacy = new Set(existing.filter((transaction) => !transaction.id).map(transactionImportKey));
   const kept = [];
   let skipped = 0;
+  let uncertain = 0;
   (rows || []).forEach((row) => {
     const key = transactionImportKey(row?.data);
     const receipt = receiptKey(row.data);
-    if (receipts.has(receipt) || (row.id ? ids.has(row.id) || seenLegacy.has(key) : seen.has(key))) {
+    // Generated import times are not evidence of separate payments.
+    const stamp = row.missingCreatedAt ? '' : row.data.createdAt || '';
+    const previous = receipts.get(receipt);
+    const duplicateReceipt = previous && (!stamp || previous.has('') || previous.has(stamp));
+    if (duplicateReceipt || (row.id ? ids.has(row.id) || seenLegacy.has(key) : seen.has(key))) {
+      if (duplicateReceipt && !ids.has(row.id) && (!stamp || previous.has(''))) uncertain++;
       skipped += 1;
       return;
     }
     seen.add(key);
-    if (receipt) receipts.add(receipt);
+    remember(receipt, stamp);
     if (row.id) ids.add(row.id);
     else seenLegacy.add(key);
     kept.push(row);
   });
-  return { rows: kept, skipped };
+  return { rows: kept, skipped, uncertain };
 }
 
 /**

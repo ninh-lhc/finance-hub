@@ -213,13 +213,13 @@ export default function TransactionModal(props) {
               {!!lines.length && <div className="space-y-2 border-t border-slate-200 pt-3 text-xs">
                 <div className="flex justify-between font-bold"><span>Đã chọn · {lines.length} khoản</span>{utils.formatVND(receiptPlan.capacity)}</div>
                 {lines.map(({id, amount, item, advance}) => (
-                  <div key={id} className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1 break-words">
+                  <div key={id} className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
+                    <div className="w-full min-w-0 break-words">
                       {item?.transaction.note || item?.transaction.category || 'Không còn hợp lệ'}
                       {item && amount !== item.remaining && <p className="text-slate-500">{amount > item.remaining ? 'Vượt số còn lại' : advance ? 'Còn phải thu' : 'Bạn tự chi'} {utils.formatVND(Math.abs(item.remaining - amount))}</p>}
                     </div>
                     <input inputMode="numeric" aria-label={'Nhận lại cho ' + (item?.transaction.note || id)}
-                      className="w-24 rounded-lg bg-[#F4F7FE] p-2 text-right font-semibold"
+                      className="w-24 min-w-0 flex-1 rounded-lg bg-[#F4F7FE] p-2 text-right font-semibold"
                       value={utils.formatInputNumber(amount || "")} onChange={event => updatePicks(lines.map(line => ({
                         id: line.id, amount: line.id === id ? utils.parseInputNumber(event.target.value) : line.amount
                       })))} />
@@ -228,7 +228,7 @@ export default function TransactionModal(props) {
                         id: line.id, amount: line.amount + (line.id === id ? receiptPlan.difference : 0)
                       })))}>Trừ thiếu</button>
                     )}
-                    <button type="button" aria-label="Bỏ chọn" className="p-1 text-lg" onClick={() => toggle(id)}>×</button>
+                    <button type="button" aria-label="Bỏ chọn" className="min-h-10 min-w-9 text-lg" onClick={() => toggle(id)}>×</button>
                   </div>
                 ))}
                 {receiptPlan.valid ? <>

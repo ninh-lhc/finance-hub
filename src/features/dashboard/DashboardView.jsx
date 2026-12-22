@@ -437,6 +437,22 @@ export default function DashboardView(props) {
         </div>
       </div>
 
+      {!showBalance ? (
+        <section className="rounded-3xl bg-[#2563EB] p-6 text-center text-white">
+          <h3 className="font-bold">Đã ẩn số tiền trên trang Tổng quan</h3>
+          <p className="mt-2 text-sm">Số dư ví, thu chi và 6 hũ đang được ẩn.</p>
+          <button type="button" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-5 font-bold text-[#1B2559]"
+            onClick={() => setShowBalance(true)}><Eye size={18}/> Hiện số dư</button>
+        </section>
+      ) : <>
+      {logic.historical && !!logic.historyDifferences?.length && (
+        <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">
+          Số dư hiện tại lệch lịch sử giao dịch. Vui lòng đối chiếu các ví sau.
+          {logic.historyDifferences.map(({wallet,difference,hasOpening}) =>
+            <span key={wallet} className="block">{wallet} · Lệch {utils.formatVND(Math.abs(difference))} · {hasOpening ? 'Tính theo sổ từ số dư đầu kỳ' : 'Thiếu số dư đầu kỳ, ước tính từ số dư hiện tại'}</span>
+          )}
+        </p>
+      )}
       <div className="grid grid-cols-3 lg:grid-cols-4 gap-3">
         <div className="col-span-3 lg:col-span-1 relative overflow-hidden rounded-2xl bg-[#2563EB] p-4 min-h-[112px] text-white shadow-sm">
           <span className="absolute -right-4 -top-6 h-24 w-24 rounded-full bg-white/15" />
@@ -780,6 +796,7 @@ export default function DashboardView(props) {
         </div>
 
       </div>
+      </>}
     </div>
   );
 }
