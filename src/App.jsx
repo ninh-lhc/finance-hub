@@ -62,7 +62,7 @@ import {
   lockFundRepayment,
 } from './services/finance/planningService.js';
 import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, buildFinanceContext, isEmergencyGoal, outstandingFundLoans, previewFundMovement, transactionKey, unpaidHelpedLocks } from './logic/salaryPicture.js';
-import { isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameOpeningBalanceCategory } from './logic/walletCategoryEntities.js';
+import { isCategoryFormReady, hasCategoryNameConflict, hasWalletNameConflict, normalizeCategoryName, normalizeWalletName, canDeleteCategory, canDeleteWallet, canRenameCategory } from './logic/walletCategoryEntities.js';
 import {
   saveWalletToFirestore,
   saveCategoryToFirestore,
@@ -425,7 +425,7 @@ function Ledger({user}) {
     [transactions, searchQuery, filterType, filterWallet, filterCategory],
   );
 
-  const logic = { historyDifferences: closing?.differences, historical, closingReady: !historical || !!closing, ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
+  const logic = { historyDifferences: closing?.differences, historical, closingReady: !!financeContext && (!historical || !!closing), ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
   // AI Cố vấn
   const generateDashboardAdvice = () => {
@@ -972,13 +972,13 @@ function Ledger({user}) {
      if (!isCategoryFormReady(settingsForm)) return;
      const cleanName = normalizeCategoryName(settingsForm.categoryName);
      if (!cleanName) return;
-     if (!canRenameOpeningBalanceCategory({
+     if (!canRenameCategory({
        categories,
        categoryType: settingsForm.categoryType,
        editingId,
        cleanName,
      })) {
-       showToast('Không đổi tên danh mục Số dư đầu kỳ.', 'warning');
+       showToast('Không thể đổi tên danh mục dùng để tính số dư hoặc công nợ.', 'warning');
        return;
      }
      if (hasCategoryNameConflict({
@@ -1010,7 +1010,7 @@ function Ledger({user}) {
     if (!user) return;
     const categoryType = settingsForm.categoryType;
     if (!canDeleteCategory({ categories, categoryType, index })) {
-      showToast('Cần giữ lại danh mục Số dư đầu kỳ.', 'warning');
+      showToast('Cần giữ danh mục này để tính số dư hoặc công nợ.', 'warning');
       return;
     }
     const name = categories?.[categoryType]?.[index];

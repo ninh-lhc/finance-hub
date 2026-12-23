@@ -1,3 +1,4 @@
+import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import {
   Link2, Wallet, List, PiggyBank, Loader2, Sparkles, Trash2, Cloud,
   Save, Plus, Edit2, RotateCcw, Landmark, Sun, Moon
@@ -160,7 +161,7 @@ export default function SettingsView(props) {
               <button type="button" onClick={handleSaveCategory} className="px-6 sm:px-8 py-3 bg-[#1B2559] text-white rounded-xl text-[10px] font-black shadow-lg shrink-0">{editingId !== null ? 'CẬP NHẬT' : 'LƯU'}</button>
             </div>
             <div className="flex flex-wrap gap-3">
-              {(categories[settingsForm.categoryType] || []).map((cat, i) => (
+              {sortedCategories((categories[settingsForm.categoryType] || []).map((cat, i) => ({ cat, i })), item => item.cat).map(({ cat, i }) => (
                 <div key={`${settingsForm.categoryType}-${i}`} className={`px-4 py-2.5 rounded-2xl border flex items-center gap-2 ${editingId === i ? 'bg-white border-[#4318FF]' : 'bg-[#F8F9FA] border-gray-100'}`}>
                   <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{backgroundColor: logic.getCategoryColor(cat)}}></span>
                   <span className="text-xs font-black text-[#111C44] uppercase tracking-tighter">{cat}</span>

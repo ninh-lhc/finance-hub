@@ -1,3 +1,4 @@
+import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import { isArchive } from '../../logic/ledgerPeriod.js';
 import { Fragment, useState } from 'react';
 import {
@@ -196,7 +197,7 @@ export default function TransactionsView(props) {
                         Danh mục
                         <select value={filterCategory} onChange={(event) => setFilterCategory(event.target.value)} className={fieldClass}>
                           <option value="ALL">Tất cả</option>
-                          {categoryOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+                          {sortedCategories(categoryOptions).map((name) => <option key={name} value={name}>{name}</option>)}
                         </select>
                       </label>
                       <label className="text-xs text-slate-500 flex flex-col gap-1.5">

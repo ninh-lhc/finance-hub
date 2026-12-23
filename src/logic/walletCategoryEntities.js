@@ -1,3 +1,9 @@
+const categoryOrder = new Intl.Collator('vi', { sensitivity: 'accent', numeric: true });
+
+export function sortedCategories(names, label = name => name) {
+  return [...names].sort((a, b) => categoryOrder.compare(label(a), label(b)));
+}
+
 /**
  * Pure wallet/category settings and transaction reference helpers.
  */
@@ -74,7 +80,10 @@ export function shouldRenameCategory({ oldName, cleanName }) {
   return oldName !== cleanName;
 }
 
-const OPENING_BALANCE_CATEGORY = 'Số dư đầu kỳ';
+const protectedCategories = {
+  INCOME: ['Số dư đầu kỳ', 'Thu hộ', 'Thu nợ/Hoàn ứng', 'Hoàn chi cá nhân'],
+  EXPENSE: ['Chi hộ', 'Trả tiền thu hộ'],
+};
 
 export function hasCategoryNameConflict({ categories, categoryType, cleanName, editingId }) {
   const list = categories?.[categoryType] || [];
@@ -86,11 +95,11 @@ export function hasWalletNameConflict({ wallets, cleanName, editingId }) {
   return (wallets || []).some((name, index) => name === cleanName && index !== editingId);
 }
 
-export function canRenameOpeningBalanceCategory({ categories, categoryType, editingId, cleanName }) {
+export function canRenameCategory({ categories, categoryType, editingId, cleanName }) {
   if (editingId === null || editingId === undefined) return true;
   const oldName = getCategoryNameAtIndex({ categories, categoryType, editingId });
-  if (oldName !== OPENING_BALANCE_CATEGORY) return true;
-  return cleanName === OPENING_BALANCE_CATEGORY;
+  if (!protectedCategories[categoryType]?.includes(oldName)) return true;
+  return cleanName === oldName;
 }
 
 export function removeCategoryAtIndex({ categories, categoryType, index }) {
@@ -102,8 +111,8 @@ export function removeCategoryAtIndex({ categories, categoryType, index }) {
 export function canDeleteCategory({ categories, categoryType, index }) {
   const list = categories?.[categoryType] || [];
   const name = list[index];
-  if (name !== OPENING_BALANCE_CATEGORY) return true;
-  return list.filter((item) => item === OPENING_BALANCE_CATEGORY).length > 1;
+  if (!protectedCategories[categoryType]?.includes(name)) return true;
+  return list.filter((item) => item === name).length > 1;
 }
 
 export function buildCategoriesSettings({ categories, categoryType, newCatsList }) {

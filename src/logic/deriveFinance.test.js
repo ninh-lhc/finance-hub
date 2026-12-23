@@ -1,3 +1,5 @@
+import { calculateWalletBalances } from './balanceMaintenance.js';
+import { buildFinanceContext } from './salaryPicture.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { deriveFinanceLogic, deriveTransactionView } from './deriveFinance.js';
 
@@ -373,5 +375,42 @@ describe('deriveTransactionView', () => {
     const snapshot = JSON.stringify(transactions);
     deriveTransactionView({ transactions, ...viewDefaults });
     expect(JSON.stringify(transactions)).toBe(snapshot);
+  });
+});
+
+it('keeps Agribank collections separate from advances through transfers and year end', () => {
+  const wallets = ['Agribank', 'Tiền mặt'];
+  const rows = [
+    ['2026-12-01', 'INCOME', 'Số dư đầu kỳ', 2_000_000, 'Agribank'],
+    ['2026-12-23', 'INCOME', 'Thu hộ', 9_650_000, 'Agribank'],
+    ['2026-12-24', 'EXPENSE', 'Chi hộ', 500_000, 'Agribank'],
+    ['2027-01-02', 'EXPENSE', 'Trả tiền thu hộ', 650_000, 'Agribank'],
+    ['2027-01-03', 'EXPENSE', 'Chuyển khoản đi', 9_000_000, 'Agribank'],
+    ['2027-01-03', 'INCOME', 'Chuyển khoản đến', 9_000_000, 'Tiền mặt'],
+    ['2027-02-01', 'EXPENSE', 'Trả tiền thu hộ', 9_000_000, 'Tiền mặt'],
+    ['2027-02-02', 'INCOME', 'Thu nợ/Hoàn ứng', 500_000, 'Tiền mặt'],
+  ].map(([date, type, category, amount, wallet], i) => tx({ id: String(i), date, type, category, amount, wallet }));
+  const context = buildFinanceContext(rows, [], [{ receiptKey: '7', expenseKey: '2' }]);
+  function report(period, annualSelectedMonth) {
+    const selectedYear = Number(period.slice(0, 4));
+    const walletBalances = calculateWalletBalances({ wallets, transactions: rows.filter(r => r.date.slice(0, 7) <= period) });
+    const result = deriveFinanceLogic(createBaseInput({
+      transactions: rows.filter(r => r.date.startsWith(period)),
+      annualTransactions: rows.filter(r => r.date.startsWith(String(selectedYear))),
+      selectedYear, selectedMonth: Number(period.slice(5)) - 1, annualSelectedMonth, context, wallets, walletBalances,
+    }));
+    expect(result).toMatchObject({ income: 0, expense: 0, expenseChart: [], annualData: { scopeIncome: 0, scopeExpense: 0 } });
+    return result;
+  }
+  expect(report('2026-12', 'ALL')).toMatchObject({
+    globalBal: 11_150_000, spendableBal: 1_500_000, held: 9_650_000,
+    annualData: { picture: { held: 9_650_000, outstandingAdvances: 500_000 } },
+  });
+  expect(report('2027-01', '0')).toMatchObject({
+    spendableBal: 1_500_000, held: 9_000_000,
+    annualData: { picture: { held: 9_000_000, outstandingAdvances: 500_000 } },
+  });
+  expect(report('2027-02', '1')).toMatchObject({
+    spendableBal: 2_000_000, held: 0, salaryPicture: { matched: 500_000, outstandingAdvances: 0 },
   });
 });

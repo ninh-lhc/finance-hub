@@ -1,3 +1,4 @@
+import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import { useState } from 'react';
 import { PERSONAL_REFUND } from '../../logic/personalRefunds.js';
 import { X } from 'lucide-react';
@@ -6,6 +7,8 @@ import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
 import { isClosedAdvanceMonth, PASS_THROUGH_INCOME, PASS_THROUGH_EXPENSE, isEmergencyGoal, previewFundMovement } from '../../logic/salaryPicture.js';
+
+const categoryLabel = name => name === PERSONAL_REFUND ? 'Nhận lại tiền' : name;
 
 function GoalSelect({ label, emptyLabel, goals, value, onChange, hint, hintTone }) {
   if (!goals.length) return null;
@@ -181,7 +184,7 @@ export default function TransactionModal(props) {
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Danh mục</label>
                 <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={linked ? PERSONAL_REFUND : formData.category || ''} onChange={e => { setQuery(''); setFormData({...formData, category: e.target.value, receiptExpenseId: '', picks: []}); }}>
-                  {(categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).filter(c => !['Hoàn tiền mua hàng', PASS_THROUGH_INCOME].includes(c) || (!linked && formData.category === c)).map(c => <option key={c} value={c}>{c === PERSONAL_REFUND ? 'Nhận lại tiền' : c}</option>)}
+                  {sortedCategories((categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).filter(c => !['Hoàn tiền mua hàng', PASS_THROUGH_INCOME].includes(c) || (!linked && formData.category === c)), categoryLabel).map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
                 </select>
               </div>
             )}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  sortedCategories,
   isWalletFormReady,
   isCategoryFormReady,
   normalizeWalletName,
@@ -18,7 +19,7 @@ import {
   hasWalletNameConflict,
   removeCategoryAtIndex,
   canDeleteCategory,
-  canRenameOpeningBalanceCategory,
+  canRenameCategory,
 } from './walletCategoryEntities.js';
 
 describe('isWalletFormReady', () => {
@@ -66,11 +67,11 @@ describe('hasWalletNameConflict', () => {
   });
 });
 
-describe('canRenameOpeningBalanceCategory', () => {
+describe('canRenameCategory', () => {
   const categories = { INCOME: ['Lương', 'Số dư đầu kỳ'], EXPENSE: ['Ăn uống'] };
 
   it('blocks renaming the opening-balance category', () => {
-    expect(canRenameOpeningBalanceCategory({
+    expect(canRenameCategory({
       categories,
       categoryType: 'INCOME',
       editingId: 1,
@@ -79,7 +80,7 @@ describe('canRenameOpeningBalanceCategory', () => {
   });
 
   it('allows saving the opening-balance category under the same name', () => {
-    expect(canRenameOpeningBalanceCategory({
+    expect(canRenameCategory({
       categories,
       categoryType: 'INCOME',
       editingId: 1,
@@ -88,13 +89,13 @@ describe('canRenameOpeningBalanceCategory', () => {
   });
 
   it('allows renaming any other category', () => {
-    expect(canRenameOpeningBalanceCategory({
+    expect(canRenameCategory({
       categories,
       categoryType: 'INCOME',
       editingId: 0,
       cleanName: 'Lương tháng',
     })).toBe(true);
-    expect(canRenameOpeningBalanceCategory({
+    expect(canRenameCategory({
       categories,
       categoryType: 'INCOME',
       editingId: null,
@@ -398,4 +399,20 @@ describe('rename flags', () => {
     expect(shouldRenameCategory({ oldName: 'A', cleanName: 'B' })).toBe(true);
     expect(shouldRenameCategory({ oldName: 'A', cleanName: 'A' })).toBe(false);
   });
+});
+
+it('sorts Vietnamese labels without changing stored defaults or edit indexes', () => {
+  const list = ['Thu hộ', 'Đầu tư', 'Di chuyển', 'Ăn uống', 'Hoàn chi cá nhân', 'Lương'];
+  expect(sortedCategories(list, c => c === 'Hoàn chi cá nhân' ? 'Nhận lại tiền' : c))
+    .toEqual(['Ăn uống', 'Di chuyển', 'Đầu tư', 'Lương', 'Hoàn chi cá nhân', 'Thu hộ']);
+  expect(list[0]).toBe('Thu hộ');
+});
+
+it.each([
+  ['INCOME', 'Thu hộ'], ['EXPENSE', 'Chi hộ'], ['EXPENSE', 'Trả tiền thu hộ'],
+  ['INCOME', 'Thu nợ/Hoàn ứng'], ['INCOME', 'Hoàn chi cá nhân'],
+])('preserves ledger category %s %s', (categoryType, name) => {
+  const categories = { [categoryType]: [name] };
+  expect(canRenameCategory({ categories, categoryType, editingId: 0, cleanName: 'Khác' })).toBe(false);
+  expect(canDeleteCategory({ categories, categoryType, index: 0 })).toBe(false);
 });

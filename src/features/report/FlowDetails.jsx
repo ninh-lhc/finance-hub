@@ -39,7 +39,7 @@ export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursemen
       <section className="lg:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 min-w-0">
         <h3 className="text-base font-semibold text-[#1B2559] mb-4">Chi hộ và thu hộ</h3>
         {!!(picture.collected || picture.returned || picture.held) && <p className="mb-3 text-sm">
-          Thu hộ {utils.formatVND(picture.collected)} · Đã giao lại {utils.formatVND(picture.returned)} · Đang giữ hộ (tất cả ví) {utils.formatVND(Math.max(0, picture.held))}
+          Thu hộ {utils.formatVND(picture.collected)} · Đã giao lại {utils.formatVND(picture.returned)} · {picture.held < 0 ? 'Trả vượt tiền thu hộ' : 'Đang giữ hộ'} (tất cả ví) {utils.formatVND(Math.abs(picture.held))}
         </p>}
         <div className="grid grid-cols-3 gap-3 mb-4">
           <MiniStat label="Đã thu lại" value={utils.formatVND(picture.matched)} />

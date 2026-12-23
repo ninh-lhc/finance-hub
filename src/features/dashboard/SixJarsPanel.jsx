@@ -1,3 +1,4 @@
+import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import { useId, useState } from 'react';
 import { Settings2, ChevronDown, House, HeartPulse, Monitor, ShoppingBag, Sparkles, Gift } from 'lucide-react';
 import utils from '../../utils/format.js';
@@ -272,10 +273,11 @@ function CategorySpending({ assigned, transactions, onOpenTransaction }) {
   });
 }
 
-export default function SixJarsPanel({ settings, categories, plan, onSave, transactions, onOpenTransaction }) {
+export default function SixJarsPanel({ settings, categories: expenseCategories, plan, onSave, transactions, onOpenTransaction }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [suggestionVersion, setSuggestionVersion] = useState(0);
+  const categories = sortedCategories(expenseCategories);
   const suggested = suggestJarSettings(categories);
   const config = settings || suggested;
   const savedAssignments = new Map(config.categoryJars);

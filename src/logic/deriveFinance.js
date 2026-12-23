@@ -265,6 +265,7 @@ export const deriveFinanceLogic = ({
 
   const scopePicture = buildSalaryPicture({
     transactions: annualScopeData,
+    through: selectedYear + '-' + (annualSelectedMonth === 'ALL' ? '12' : String(Number(annualSelectedMonth) + 1).padStart(2, '0')) + '-31',
     goals,
     context,
     repaid: repaymentTotal(
@@ -293,7 +294,7 @@ export const deriveFinanceLogic = ({
     if (!goal?.wallet || !activeWallets.has(goal.wallet)) return sum;
     return sum + Number(goal.amount || 0);
   }, 0);
-  const held = Math.max(0, context?.heldAt(selectedYear + '-' + String(selectedMonth + 1).padStart(2,'0') + '-31') ?? salaryPicture.held);
+  const held = Math.max(0, salaryPicture.held);
   const spendableBal = globalBal - totalGoalsAmount - held;
 
   return {

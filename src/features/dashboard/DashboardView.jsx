@@ -716,7 +716,7 @@ export default function DashboardView(props) {
                     </div>
                   ))}
                   {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').length === 0 && (
-                    <div className="text-center text-[9px] text-gray-400 font-bold mt-10">THÁNG NÀY KHÔNG CÓ THU NHẬP VÀO VÍ NÀY</div>
+                    <div className="text-center text-[9px] text-gray-400 font-bold mt-10">THÁNG NÀY KHÔNG CÓ TIỀN VÀO VÍ NÀY</div>
                   )}
                 </div>
               </div>
@@ -729,7 +729,7 @@ export default function DashboardView(props) {
                 </div>
               )}
               {logic.positiveTotal > 0 ? (
-                <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng tài sản'} onItemClick={setSelectedWalletDetail} />
+                <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng số dư ví'} onItemClick={setSelectedWalletDetail} />
               ) : (
                 !logic.negativeWallets?.length && <DashboardChartEmpty label="Chưa có" />
               )}</>
@@ -747,7 +747,7 @@ export default function DashboardView(props) {
                     {wallet.locked > 0 && (
                       <p className="text-[9px] font-bold text-[#FFA800] leading-relaxed">
                         Khóa {wallet.locks.map((lock) => `${lock.name} ${shownMoney(showBalance, lock.amount)}`).join(' · ')}
-                        {' · '}còn chi {shownMoney(showBalance, wallet.spendable)}
+                        {' · '}sau khóa quỹ {shownMoney(showBalance, wallet.spendable)}
                       </p>
                     )}
                     <div className="w-full bg-[#F4F7FE] rounded-full h-2 overflow-hidden">
