@@ -473,6 +473,7 @@ export default function DashboardView(props) {
       document.getElementById('phan-bo-chi-tieu')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   };
+  const toggleLabel = showBalance ? 'Ẩn số liệu tổng quan' : 'Hiện số liệu tổng quan';
   const incomeDetail = monthComparison?.ready ? deltaPhrase(monthComparison.incomeDelta) : 'Đang đối chiếu';
   const expenseDetail = monthComparison?.ready ? deltaPhrase(monthComparison.expenseDelta) : 'Đang đối chiếu';
   const period = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0');
@@ -507,23 +508,11 @@ export default function DashboardView(props) {
         </div>
       </div>
 
-      {!showBalance ? (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#2563EB] p-6 text-white">
-          <div>
-            <h3 className="text-sm font-semibold">{logic.historical ? 'Khả dụng cuối tháng (ước tính)' : 'Khả dụng chi tiêu'}</h3>
-            <p className="mt-2 text-3xl font-black tracking-tight tabular-nums">
-              {logic.closingReady === false ? 'Đang đối chiếu…' : utils.formatVND(logic.spendableBal)}
-            </p>
-          </div>
-          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white/15 px-4 text-sm font-bold hover:bg-white/25"
-            onClick={() => setShowBalance(true)}><Eye size={18}/> Hiện chi tiết</button>
-        </section>
-      ) : <>
       {logic.historical && !!logic.historyDifferences?.length && (
         <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">
           Số dư hiện tại lệch lịch sử giao dịch. Vui lòng đối chiếu các ví sau.
           {logic.historyDifferences.map(({wallet,difference,hasOpening}) =>
-            <span key={wallet} className="block">{wallet} · Lệch {utils.formatVND(Math.abs(difference))} · {hasOpening ? 'Tính theo sổ từ số dư đầu kỳ' : 'Thiếu số dư đầu kỳ, ước tính từ số dư hiện tại'}</span>
+            <span key={wallet} className="block">{wallet} · Lệch {shownMoney(showBalance, Math.abs(difference))} · {hasOpening ? 'Tính theo sổ từ số dư đầu kỳ' : 'Thiếu số dư đầu kỳ, ước tính từ số dư hiện tại'}</span>
           )}
         </p>
       )}
@@ -532,11 +521,11 @@ export default function DashboardView(props) {
           <span className="absolute -right-4 -top-6 h-24 w-24 rounded-full bg-white/15" />
           <div className="relative flex items-center justify-between gap-2">
             <p className="text-[13px] font-semibold text-white">{logic.historical ? 'Khả dụng cuối tháng (ước tính)' : 'Khả dụng chi tiêu'}</p>
-            <button type="button" onClick={() => setShowBalance(false)} className="min-w-11 min-h-11 -mr-2 inline-flex items-center justify-center text-white" aria-label="Ẩn chi tiết" title="Ẩn chi tiết">
-              <EyeOff size={16} />
+            <button type="button" onClick={() => setShowBalance(value => !value)} className="min-w-11 min-h-11 -mr-2 inline-flex items-center justify-center text-white" aria-label={toggleLabel} title={toggleLabel}>
+              {showBalance ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-          <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{logic.closingReady === false ? 'Đang đối chiếu…' : shownMoney(showBalance, logic.spendableBal)}</p>
+          <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{logic.closingReady === false ? 'Đang đối chiếu…' : utils.formatVND(logic.spendableBal)}</p>
           {logic.closingReady !== false && <p className="relative text-[13px] text-white mt-2 leading-5">
             {logic.historical ? "Tổng ví" : "Thực tế"} {shownMoney(showBalance, logic.globalBal)} · Khóa quỹ {shownMoney(showBalance, logic.totalGoalsAmount)}
             {logic.salaryPlan?.reserved > 0 && <> · Lương kỳ sau {shownMoney(showBalance, logic.salaryPlan.reserved)}</>}
@@ -547,10 +536,10 @@ export default function DashboardView(props) {
           tone="bg-[#05CD99]"
           label="Thu tháng này"
           shortLabel="Thu"
-          amount={utils.formatVND(logic.income)}
-          compact={compactVnd(logic.income)}
-          detail={incomeDetail}
-          shortDetail={monthComparison?.ready ? deltaPhrase(monthComparison.incomeDelta, true) : '…'}
+          amount={shownMoney(showBalance, logic.income)}
+          compact={shownMoney(showBalance, logic.income, true)}
+          detail={showBalance ? incomeDetail : '•••• so với tháng trước'}
+          shortDetail={!showBalance ? '••••' : monthComparison?.ready ? deltaPhrase(monthComparison.incomeDelta, true) : '…'}
           icon={<ArrowUpRight size={18} className="text-white/90 shrink-0" />}
           onClick={openReport}
         />
@@ -558,10 +547,10 @@ export default function DashboardView(props) {
           tone="bg-[#EE5D50]"
           label="Chi tháng này"
           shortLabel="Chi"
-          amount={utils.formatVND(logic.expense)}
-          compact={compactVnd(logic.expense)}
-          detail={expenseDetail}
-          shortDetail={monthComparison?.ready ? deltaPhrase(monthComparison.expenseDelta, true) : '…'}
+          amount={shownMoney(showBalance, logic.expense)}
+          compact={shownMoney(showBalance, logic.expense, true)}
+          detail={showBalance ? expenseDetail : '•••• so với tháng trước'}
+          shortDetail={!showBalance ? '••••' : monthComparison?.ready ? deltaPhrase(monthComparison.expenseDelta, true) : '…'}
           icon={<ArrowDownLeft size={18} className="text-white/90 shrink-0" />}
           onClick={openReport}
         />
@@ -569,8 +558,8 @@ export default function DashboardView(props) {
           tone="bg-[#E3940A]"
           label="Chênh lệch thu chi"
           shortLabel="Thu − chi"
-          amount={utils.formatVND(surplus)}
-          compact={compactVnd(surplus)}
+          amount={shownMoney(showBalance, surplus)}
+          compact={shownMoney(showBalance, surplus, true)}
           detail="Thu nhập trừ chi cá nhân trong tháng"
           shortDetail="Trong tháng"
           icon={<Landmark size={18} className="text-white/90 shrink-0" />}
@@ -592,7 +581,7 @@ export default function DashboardView(props) {
           <details key={period + field} className="border-b border-slate-100 py-4 last:border-0">
             <summary className="cursor-pointer font-semibold">
               <span className="float-right tabular-nums">{shownMoney(showBalance, items.reduce((sum, item) => sum + item[field], 0))}</span>
-              Chi hộ · {label} ({items.length})
+              Chi hộ · {label} ({showBalance ? items.length : '••••'})
             </summary>
             {items.map(item => (
             <div key={item.transaction.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
@@ -625,8 +614,9 @@ export default function DashboardView(props) {
                 <div className="w-10 h-10 rounded-[14px] flex items-center justify-center shadow-lg shrink-0" style={{ background: advisor.fill }}><Zap size={20} fill="white" /></div>
                 <h4 className="text-sm font-black uppercase tracking-widest text-white truncate">Cố vấn dòng tiền</h4>
               </div>
-              <span className="shrink-0 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-widest" style={{ background: `${advisor.color}22`, color: advisor.color }}>{advisor.label}</span>
+              {logic.closingReady !== false && <span className="shrink-0 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-widest" style={{ background: `${advisor.color}22`, color: advisor.color }}>{advisor.label}</span>}
             </div>
+            {logic.closingReady === false ? <p className="mt-4 text-sm">Đang đối chiếu…</p> : <>
             <p className="text-sm text-white leading-relaxed font-medium mt-4">{advisor.advice}</p>
             <div className="mt-auto pt-6">
               <p className="text-[10px] font-bold uppercase tracking-widest text-white/75">Chi linh hoạt trong tháng</p>
@@ -666,6 +656,7 @@ export default function DashboardView(props) {
                 </button>
               )}
             </div>
+            </>}
           </div>
         </div>
 
@@ -681,7 +672,7 @@ export default function DashboardView(props) {
                 </p>
               </div>
               <div className="text-right shrink-0">
-                <p className="text-sm font-black text-[#1B2559] tabular-nums">{shownMoney(showBalance, logic.priorityGoal.amount)}</p>
+                <p className="text-sm font-black text-[#1B2559] tabular-nums">{utils.formatVND(logic.priorityGoal.amount)}</p>
                 <p className="text-[10px] font-black text-[#05CD99] mt-0.5">100%</p>
               </div>
             </button>
@@ -704,12 +695,12 @@ export default function DashboardView(props) {
                 </div>
                 <div className="mt-4">
                   <p className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mb-1">Hiện có</p>
-                  <span className="text-3xl font-black text-[#1B2559] leading-none tracking-tighter">{shownMoney(showBalance, logic.priorityGoal.amount)}</span>
+                  <span className="text-3xl font-black text-[#1B2559] leading-none tracking-tighter">{utils.formatVND(logic.priorityGoal.amount)}</span>
                 </div>
               </div>
               <div className="mt-6">
                 <div className="flex justify-between items-end mb-2">
-                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Đích: {shownMoney(showBalance, logic.priorityGoal.target)}</span>
+                  <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Đích: {utils.formatVND(logic.priorityGoal.target)}</span>
                   <span className="text-sm font-black text-[#05CD99]">{utils.calculateProgress(logic.priorityGoal.amount, logic.priorityGoal.target).toFixed(0)}%</span>
                 </div>
                 <ProgressBar value={logic.priorityGoal.amount} max={logic.priorityGoal.target} color={THEME.success} height="h-2.5" />
@@ -783,9 +774,9 @@ export default function DashboardView(props) {
             <div className="mb-4 rounded-2xl bg-[#F4F7FE] px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#1B2559]">Tổng có thể chi</span>
-                <strong className="text-lg tabular-nums text-[#157A45]">{shownMoney(showBalance, Math.max(0, logic.spendableBal))}</strong>
+                <strong className="text-lg tabular-nums text-[#157A45]">{utils.formatVND(Math.max(0, logic.spendableBal))}</strong>
               </div>
-              {logic.spendableBal < 0 && <p className="text-xs expense-ink">Thiếu {shownMoney(showBalance, -logic.spendableBal)}</p>}
+              {logic.spendableBal < 0 && <p className="text-xs expense-ink">Thiếu {utils.formatVND(-logic.spendableBal)}</p>}
               {(logic.held > 0 || logic.salaryPlan?.reserved > 0) && <p className="mt-1 text-xs leading-5 text-slate-500">
                 Ước tính theo ví, ưu tiên trừ tiền giữ hộ và lương kỳ sau tại ví nhận.{logic.redistributed && ' Phần còn thiếu được trừ từ ví còn dư nhiều nhất.'}
               </p>}
@@ -818,8 +809,8 @@ export default function DashboardView(props) {
               <>
               {logic.negativeWallets?.length > 0 && (
                 <div className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-                  {logic.negativeWallets.map(w => <p key={w.name}>{w.name} · {shownMoney(showBalance,w.value)}</p>)}
-                  <strong>Tổng sau khi trừ ví âm · {shownMoney(showBalance, logic.globalBal)}</strong>
+                  {logic.negativeWallets.map(w => <p key={w.name}>{w.name} · {utils.formatVND(w.value)}</p>)}
+                  <strong>Tổng sau khi trừ ví âm · {utils.formatVND(logic.globalBal)}</strong>
                 </div>
               )}
               {logic.positiveTotal > 0 ? (
@@ -837,11 +828,11 @@ export default function DashboardView(props) {
                         <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: wallet.color }} />
                         <span className="font-bold text-[#1B2559] truncate">{wallet.name}</span>
                       </div>
-                      <span className="font-black text-[#1B2559]">{shownMoney(showBalance, wallet.value)}</span>
+                      <span className="font-black text-[#1B2559]">{utils.formatVND(wallet.value)}</span>
                     </div>
                     {wallet.locked > 0 && (
                       <p className="text-[9px] font-bold text-[#FFA800] leading-relaxed">
-                        Khóa {wallet.locks.map((lock) => `${lock.name} ${shownMoney(showBalance, lock.amount)}`).join(' · ')}
+                        Khóa {wallet.locks.map((lock) => `${lock.name} ${utils.formatVND(lock.amount)}`).join(' · ')}
                       </p>
                     )}
                     <WalletAvailability wallet={wallet} />
@@ -888,7 +879,6 @@ export default function DashboardView(props) {
         </div>
 
       </div>
-      </>}
     </div>
   );
 }

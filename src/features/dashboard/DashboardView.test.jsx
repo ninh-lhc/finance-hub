@@ -3,27 +3,32 @@ import { expect, it } from 'vitest';
 import DashboardView from './DashboardView.jsx';
 import { cashFlowAdvisor, deriveFinanceLogic } from '../../logic/deriveFinance.js';
 
-it('removes sensitive dashboard content from markup while amounts are hidden', () => {
+it('keeps the dashboard layout and masks only the overview figures except available money', () => {
   const transaction = {id:'s',date:'2026-12-02',type:'INCOME',category:'Lương',wallet:'Bank',amount:9731266};
   const props = {selectedMonth:11,selectedYear:2026,annualSelectedMonth:'ALL',transactions:[transaction],
     annualTransactions:[transaction],goals:[],wallets:['Bank'],walletBalances:{Bank:3793991}};
   const logic = deriveFinanceLogic(props);
   const render = show => renderToStaticMarkup(<DashboardView {...props} logic={logic}
     initialShowBalance={show} walletView="chart"
+    advances={[{remaining:951009, received:0, transaction:{id:'test',date:'2026-12-19',amount:951009}}]}
     sixJarsPanel={<div>1.234.567</div>}/>);
   expect(render(true)).toContain('9.731.266');
   expect(render(true)).toContain('1.234.567');
   const hidden = render();
   expect(hidden).toContain('3.793.991');
-  expect(hidden).not.toContain('Thu tháng này');
-  expect(hidden).not.toContain('Khóa quỹ');
-  expect(render(true)).toContain('Ẩn chi tiết');
+  const summary = hidden.split('1.234.567')[0];
+  for (const label of ['Thu tháng này', 'Chi tháng này', 'Chênh lệch thu chi', 'Khóa quỹ', 'Chờ nhận lại', '••••']) {
+    expect(summary).toContain(label);
+  }
+  expect(summary).not.toContain('951.009');
+  expect(render(true)).toContain('951.009');
+  expect(render(true)).toContain('Ẩn số liệu tổng quan');
   const loading = renderToStaticMarkup(<DashboardView {...props} logic={{...logic, closingReady:false}} />);
   expect(loading).toContain('Đang đối chiếu');
   expect(loading).not.toContain('3.793.991');
-  expect(hidden).not.toContain('9.731.266');
-  expect(hidden).not.toContain('1.234.567');
-  expect(hidden).toContain('Hiện chi tiết');
+  expect(summary).not.toContain('9.731.266');
+  expect(hidden).toContain('1.234.567');
+  expect(hidden).toContain('Hiện số liệu tổng quan');
 });
 
 it('uses only flexible spending for advice while keeping monthly expenses intact', () => {
@@ -76,7 +81,10 @@ it('keeps gross balances and shows money available per wallet in both views', ()
     expect(card).toContain('12.979.891');
     expect(card).toContain('Có thể chi 3.329.891');
     expect(card).toContain('Có thể chi 0');
-    const hidden = render(view, false);
+    const page = render(view, false);
+    expect(page.split('Cơ cấu ví tiền')[1]).toContain('Có thể chi 3.329.891');
+    const hidden = page.split('Cố vấn dòng tiền')[0];
+    expect(hidden).toContain('Đang giữ hộ');
     expect(hidden).toContain('3.793.991');
     for (const amount of ['3.329.891', '12.979.891', '9.650.000', '34.694.505', '21.250.514']) {
       expect(hidden).not.toContain(amount);
