@@ -11,7 +11,7 @@ export default function useMonthlyFinanceData({
     sourceKey: null,
     items: [],
   });
-  const [goals, setGoals] = useState([]);
+  const [goals, setGoals] = useState(null);
   const [budgets, setBudgets] = useState([]);
   const [fundRepayments, setFundRepayments] = useState([]);
   const [reimbursementLinks, setReimbursementLinks] = useState([]);
@@ -55,5 +55,5 @@ export default function useMonthlyFinanceData({
   }, [user, getCollectionRef, transactionCollectionName, transactionSourceKey]);
 
   const transactionsReady = transactionSnapshot.sourceKey === transactionSourceKey;
-  return { transactions, transactionsReady, goals, budgets, fundRepayments, reimbursementLinks };
+  return { transactions, transactionsReady, goals: goals ?? [], goalsReady: goals !== null, budgets, fundRepayments, reimbursementLinks };
 }

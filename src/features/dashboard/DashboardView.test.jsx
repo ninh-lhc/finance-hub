@@ -6,17 +6,24 @@ import { cashFlowAdvisor, deriveFinanceLogic } from '../../logic/deriveFinance.j
 it('removes sensitive dashboard content from markup while amounts are hidden', () => {
   const transaction = {id:'s',date:'2026-12-02',type:'INCOME',category:'Lương',wallet:'Bank',amount:9731266};
   const props = {selectedMonth:11,selectedYear:2026,annualSelectedMonth:'ALL',transactions:[transaction],
-    annualTransactions:[transaction],goals:[],wallets:['Bank'],walletBalances:{Bank:9731266}};
+    annualTransactions:[transaction],goals:[],wallets:['Bank'],walletBalances:{Bank:3793991}};
   const logic = deriveFinanceLogic(props);
   const render = show => renderToStaticMarkup(<DashboardView {...props} logic={logic}
-    showBalance={show} walletView="chart"
+    initialShowBalance={show} walletView="chart"
     sixJarsPanel={<div>1.234.567</div>}/>);
   expect(render(true)).toContain('9.731.266');
   expect(render(true)).toContain('1.234.567');
-  const hidden = render(false);
+  const hidden = render();
+  expect(hidden).toContain('3.793.991');
+  expect(hidden).not.toContain('Thu tháng này');
+  expect(hidden).not.toContain('Khóa quỹ');
+  expect(render(true)).toContain('Ẩn chi tiết');
+  const loading = renderToStaticMarkup(<DashboardView {...props} logic={{...logic, closingReady:false}} />);
+  expect(loading).toContain('Đang đối chiếu');
+  expect(loading).not.toContain('3.793.991');
   expect(hidden).not.toContain('9.731.266');
   expect(hidden).not.toContain('1.234.567');
-  expect(hidden).toContain('Hiện số dư');
+  expect(hidden).toContain('Hiện chi tiết');
 });
 
 it('uses only flexible spending for advice while keeping monthly expenses intact', () => {
@@ -34,7 +41,7 @@ it('uses only flexible spending for advice while keeping monthly expenses intact
     budget: 5000000, expense: 4000000, spendRate: 80, safeCap: 4000000, overCap: 0,
     topExpense: { name: 'Thiết bị', value: 2500000 },
   });
-  const html = renderToStaticMarkup(<DashboardView {...props} logic={logic} showBalance walletView="chart" />);
+  const html = renderToStaticMarkup(<DashboardView {...props} logic={logic} initialShowBalance walletView="chart" />);
   const card = html.split('Cố vấn dòng tiền')[1].split('</button>')[0];
   expect(card).toContain('Ổn');
   expect(card).toContain('80%');
@@ -62,13 +69,17 @@ it('keeps gross balances and shows money available per wallet in both views', ()
   expect(logic.spendableBal).toBe(3793991);
   expect(logic.fullWalletList.map(w => w.spendable)).toEqual([464100, 3329891, 0]);
   const render = (walletView, showBalance) => renderToStaticMarkup(
-    <DashboardView {...props} logic={logic} walletView={walletView} showBalance={showBalance} />);
+    <DashboardView {...props} logic={logic} walletView={walletView} initialShowBalance={showBalance} />);
   for (const view of ['chart', 'list']) {
     const card = render(view, true).split('Cơ cấu ví tiền')[1];
     expect(card).toContain('3.793.991');
     expect(card).toContain('12.979.891');
     expect(card).toContain('Có thể chi 3.329.891');
     expect(card).toContain('Có thể chi 0');
-    expect(render(view, false)).not.toContain('3.329.891');
+    const hidden = render(view, false);
+    expect(hidden).toContain('3.793.991');
+    for (const amount of ['3.329.891', '12.979.891', '9.650.000', '34.694.505', '21.250.514']) {
+      expect(hidden).not.toContain(amount);
+    }
   }
 });

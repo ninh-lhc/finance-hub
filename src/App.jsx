@@ -131,7 +131,6 @@ function Ledger({user}) {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState('TRANSACTION');
-  const [showBalance, setShowBalance] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSavingTransaction, setIsSavingTransaction] = useState(false);
   const saveTransactionLock = useRef(false);
@@ -165,7 +164,7 @@ function Ledger({user}) {
   const [annualRefreshTick, setAnnualRefreshTick] = useState(0);
 
   const { categories, wallets, walletBalances, sixJars } = useFinanceSettings({ user, getDocRef });
-  const { transactions, transactionsReady, goals, budgets, fundRepayments, reimbursementLinks } = useMonthlyFinanceData({
+  const { transactions, transactionsReady, goalsReady, goals, budgets, fundRepayments, reimbursementLinks } = useMonthlyFinanceData({
     user,
     selectedYear,
     selectedMonth,
@@ -487,7 +486,7 @@ function Ledger({user}) {
     [transactions, searchQuery, filterType, filterWallet, filterCategory],
   );
 
-  const logic = { historyDifferences: closing?.differences, historical, closingReady: !!financeContext && (!historical || !!closing), ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
+  const logic = { historyDifferences: closing?.differences, historical, closingReady: goalsReady && !!financeContext && (!historical || !!closing), ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
   const generateAnnualAIAdvice = () => {
      const { scopeIncome, scopeExpense, scopeSurplus, scopeExpenseChart, avgMonthlyExpense } = logic.annualData;
@@ -1163,8 +1162,6 @@ function Ledger({user}) {
               selectedYear={selectedYear}
               setSelectedMonth={setSelectedMonth}
               setSelectedYear={setSelectedYear}
-              showBalance={showBalance}
-              setShowBalance={setShowBalance}
               selectedExpenseCategory={selectedExpenseCategory}
               setSelectedExpenseCategory={setSelectedExpenseCategory}
               setExpandedTxId={setExpandedTxId}

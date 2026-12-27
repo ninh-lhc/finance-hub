@@ -1,7 +1,7 @@
 import { cashFlowAdvisor } from '../../logic/deriveFinance.js';
 import { useEffect, useRef, useState } from 'react';
 import {
-  LayoutDashboard, Calendar, Eye, Wallet, ArrowUpRight, ArrowDownLeft, Landmark, BarChart3, Zap,
+  LayoutDashboard, Calendar, Eye, EyeOff, Wallet, ArrowUpRight, ArrowDownLeft, Landmark, BarChart3, Zap,
   PiggyBank, Target, ChevronLeft, ChevronRight, PieChart, List, ArrowRightLeft,
 } from 'lucide-react';
 import utils from '../../utils/format.js';
@@ -417,14 +417,22 @@ function WeekPanel({ logic, selectedMonth, activeDay, setActiveDay, onEdit }) {
 }
 
 export default function DashboardView(props) {
+  const [showBalance, setShowBalance] = useState(props.initialShowBalance ?? false);
+  useEffect(() => {
+    if (!showBalance) return;
+    const hideDetails = () => {
+      if (document.hidden) setShowBalance(false);
+    };
+    document.addEventListener('visibilitychange', hideDetails);
+    return () => document.removeEventListener('visibilitychange', hideDetails);
+  }, [showBalance]);
+
   const {
     logic,
     selectedMonth,
     selectedYear,
     setSelectedMonth,
     setSelectedYear,
-    showBalance,
-    setShowBalance,
     selectedExpenseCategory,
     setSelectedExpenseCategory,
     setExpandedTxId,
@@ -500,11 +508,15 @@ export default function DashboardView(props) {
       </div>
 
       {!showBalance ? (
-        <section className="rounded-3xl bg-[#2563EB] p-6 text-center text-white">
-          <h3 className="font-bold">Đã ẩn số tiền trên trang Tổng quan</h3>
-          <p className="mt-2 text-sm">Số dư ví, thu chi và 6 hũ đang được ẩn.</p>
-          <button type="button" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-5 font-bold text-[#1B2559]"
-            onClick={() => setShowBalance(true)}><Eye size={18}/> Hiện số dư</button>
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#2563EB] p-6 text-white">
+          <div>
+            <h3 className="text-sm font-semibold">{logic.historical ? 'Khả dụng cuối tháng (ước tính)' : 'Khả dụng chi tiêu'}</h3>
+            <p className="mt-2 text-3xl font-black tracking-tight tabular-nums">
+              {logic.closingReady === false ? 'Đang đối chiếu…' : utils.formatVND(logic.spendableBal)}
+            </p>
+          </div>
+          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white/15 px-4 text-sm font-bold hover:bg-white/25"
+            onClick={() => setShowBalance(true)}><Eye size={18}/> Hiện chi tiết</button>
         </section>
       ) : <>
       {logic.historical && !!logic.historyDifferences?.length && (
@@ -520,8 +532,8 @@ export default function DashboardView(props) {
           <span className="absolute -right-4 -top-6 h-24 w-24 rounded-full bg-white/15" />
           <div className="relative flex items-center justify-between gap-2">
             <p className="text-[13px] font-semibold text-white">{logic.historical ? 'Khả dụng cuối tháng (ước tính)' : 'Khả dụng chi tiêu'}</p>
-            <button type="button" onClick={() => setShowBalance(!showBalance)} className="min-w-11 min-h-11 -mr-2 inline-flex items-center justify-center text-white" aria-label={showBalance ? 'Ẩn số dư' : 'Hiện số dư'}>
-              <Eye size={16} />
+            <button type="button" onClick={() => setShowBalance(false)} className="min-w-11 min-h-11 -mr-2 inline-flex items-center justify-center text-white" aria-label="Ẩn chi tiết" title="Ẩn chi tiết">
+              <EyeOff size={16} />
             </button>
           </div>
           <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{logic.closingReady === false ? 'Đang đối chiếu…' : shownMoney(showBalance, logic.spendableBal)}</p>
