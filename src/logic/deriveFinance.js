@@ -2,7 +2,7 @@ import { isChildCategory, normalizeCategory } from './sixJars.js';
 import utils from '../utils/format.js';
 import { CHART_COLORS } from '../constants/theme.js';
 import { filterByYearMonth, previousPeriod } from './monthComparison.js';
-import { personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
+import { heldByWalletAt, personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
 
 export function cashFlowAdvisor(rows, income, childCategory) {
@@ -123,12 +123,13 @@ export const deriveFinanceLogic = ({
      return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
   });
 
+  const through = selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-31';
   const salaryPicture = buildSalaryPicture({
     transactions: monthData,
     goals,
     repaid: repaymentTotal(fundRepayments, { year: selectedYear, month: selectedMonth }),
     context,
-    through: `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-31`,
+    through,
   });
   const previous = previousPeriod(selectedYear, selectedMonth);
   const previousTransactions = selectedMonth === 0
@@ -160,12 +161,30 @@ export const deriveFinanceLogic = ({
     }, {});
   const expenseChart = Object.entries(expenseCats).sort((a,b) => b[1] - a[1]).map(([name, value]) => ({ name, value, color: getCategoryColor(name) }));
 
+  const held = Math.max(0, salaryPicture.held);
+  const reserves = held ? context?.heldByWalletAt?.(through) ?? heldByWalletAt([...monthData].reverse(), through) : new Map();
+  let unallocated = held;
   const fullWalletList = (wallets || []).map((w) => {
       const bal = Number(walletBalances[w] || 0);
       const locks = locksForWallet(goals, w);
       const locked = locks.reduce((sum, lock) => sum + lock.amount, 0);
-      return { name: w, value: bal, locked, spendable: bal - locked, locks, color: getWalletColor(w) };
+      const free = Math.max(0, bal - locked);
+      const reserve = Math.min(unallocated, free, reserves.get(w) || 0);
+      unallocated -= reserve;
+      return { name: w, value: bal, locked, held: reserve, spendable: free - reserve, locks, color: getWalletColor(w) };
   });
+  // If the receiving wallet no longer covers the reserve, set aside the
+  // uncovered part from the largest available balances without changing cash.
+  const redistributed = unallocated > 0;
+  if (redistributed) {
+    for (const wallet of [...fullWalletList].sort((a, b) => b.spendable - a.spendable)) {
+      const reserve = Math.min(wallet.spendable, unallocated);
+      wallet.held += reserve;
+      wallet.spendable -= reserve;
+      unallocated -= reserve;
+      if (!unallocated) break;
+    }
+  }
   const walletChart = fullWalletList.filter(d => d.value > 0);
   const positiveTotal = walletChart.reduce((sum, wallet) => sum + wallet.value, 0);
   const negativeWallets = fullWalletList.filter(wallet => wallet.value < 0);
@@ -317,13 +336,12 @@ export const deriveFinanceLogic = ({
     if (!goal?.wallet || !activeWallets.has(goal.wallet)) return sum;
     return sum + Number(goal.amount || 0);
   }, 0);
-  const held = Math.max(0, salaryPicture.held);
   const spendableBal = globalBal - totalGoalsAmount - held;
 
   return {
     monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, positiveTotal, negativeWallets, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
-    totalGoalsAmount, held, spendableBal, isCurrentMonthView,
+    totalGoalsAmount, held, redistributed, spendableBal, isCurrentMonthView,
     salaryPicture,
     annualData: { scopeIncome, scopeExpense, scopeSurplus, scopeInitialBalance, scopeExpenseChart, avgMonthlyExpense, scopeTransactions: annualScopeData, picture: scopePicture }
   };

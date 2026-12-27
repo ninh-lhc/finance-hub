@@ -407,10 +407,12 @@ it('keeps Agribank collections separate from advances through transfers and year
     annualData: { picture: { held: 9_650_000, outstandingAdvances: 500_000 } },
   });
   expect(report('2027-01', '0')).toMatchObject({
-    spendableBal: 1_500_000, held: 9_000_000,
+    spendableBal: 1_500_000, held: 9_000_000, redistributed: true,
+    fullWalletList: [{ held: 1_500_000, spendable: 0 }, { held: 7_500_000, spendable: 1_500_000 }],
     annualData: { picture: { held: 9_000_000, outstandingAdvances: 500_000 } },
   });
   expect(report('2027-02', '1')).toMatchObject({
+    fullWalletList: [{ held: 0, spendable: 1_500_000 }, { held: 0, spendable: 500_000 }],
     spendableBal: 2_000_000, held: 0, salaryPicture: { matched: 500_000, outstandingAdvances: 0 },
   });
 });

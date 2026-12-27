@@ -1,7 +1,7 @@
 import { PieChart } from 'lucide-react';
 import utils from '../../utils/format.js';
 
-const DonutChart = ({ data, total, centerLabel, onItemClick, isDark = false }) => {
+const DonutChart = ({ data, total, centerLabel, onItemClick, renderDetail, isDark = false }) => {
   if (!data || data.length === 0 || total === 0) return <div className="flex flex-col items-center justify-center h-full opacity-20 py-6"><PieChart size={32} /><p className="text-[10px] font-bold uppercase mt-2">Dữ liệu trống</p></div>;
   const getCoords = (percent) => [Math.cos(2 * Math.PI * percent), Math.sin(2 * Math.PI * percent)];
 
@@ -43,16 +43,20 @@ const DonutChart = ({ data, total, centerLabel, onItemClick, isDark = false }) =
       </div>
       <div className="flex flex-col gap-1.5 w-full min-w-0 flex-1 overflow-y-auto custom-scrollbar pr-1">
         {data.map((item, i) => (
-          <div
-            key={i}
-            className={`flex items-center justify-between gap-3 min-h-9 group ${onItemClick ? `cursor-pointer px-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-white/10' : 'hover:bg-gray-50'}` : ''}`}
-            onClick={() => onItemClick && onItemClick(item.name)}
+          <div key={i}
+            className={renderDetail ? "py-1 cursor-pointer" : undefined}
+            onClick={() => onItemClick?.(item.name)}
           >
-            <div className="flex items-center gap-2 overflow-hidden min-w-0">
-              <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style={{ backgroundColor: item.color }}></div>
-              <span className={`text-xs font-bold truncate capitalize transition-colors ${isDark ? 'text-gray-200 group-hover:text-white' : 'text-[#1B2559] group-hover:text-[#4318FF]'}`}>{item.name}</span>
+            <div
+              className={`flex items-center justify-between gap-3 min-h-9 group ${onItemClick ? `cursor-pointer px-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-white/10' : 'hover:bg-gray-50'}` : ''}`}
+            >
+              <div className="flex items-center gap-2 overflow-hidden min-w-0">
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style={{ backgroundColor: item.color }}></div>
+                <span className={`text-xs font-bold truncate capitalize transition-colors ${isDark ? 'text-gray-200 group-hover:text-white' : 'text-[#1B2559] group-hover:text-[#4318FF]'}`}>{item.name}</span>
+              </div>
+              <span className={`text-[11px] font-black tabular-nums shrink-0 ${isDark ? 'text-gray-300' : 'text-gray-500'}`}>{utils.formatVND(item.value)} · {Math.round((item.value / total) * 100)}%</span>
             </div>
-            <span className={`text-[11px] font-black tabular-nums shrink-0 ${isDark ? 'text-gray-300' : 'text-gray-500'}`}>{utils.formatVND(item.value)} · {Math.round((item.value / total) * 100)}%</span>
+            {renderDetail?.(item)}
           </div>
         ))}
       </div>

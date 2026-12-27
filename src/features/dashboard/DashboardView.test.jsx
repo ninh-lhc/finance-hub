@@ -50,3 +50,25 @@ it('excludes custom child categories and repayments without excluding actual pur
   rows.push({ type: 'EXPENSE', category: 'Thuốc', goalId: 'fund', goalDelta: -100, amount: 100 });
   expect(cashFlowAdvisor(rows, 0, 'Học phí bé')).toMatchObject({ expense: 100, topExpense: { name: 'Thuốc' } });
 });
+
+it('keeps gross balances and shows money available per wallet in both views', () => {
+  const transactions = [{ id: 'power', type: 'INCOME', category: 'Thu hộ', date: '2026-12-23', amount: 9650000, wallet: 'Agribank' }];
+  const walletBalances = { 'Tiền mặt': 464100, Agribank: 12979891, 'Viettel Money': 21250514 };
+  const props = { selectedMonth: 11, selectedYear: 2026, annualSelectedMonth: 'ALL', transactions,
+    annualTransactions: transactions, goals: [{ name: 'Tiết kiệm', wallet: 'Viettel Money', amount: 21250514 }],
+    wallets: Object.keys(walletBalances), walletBalances };
+  const logic = deriveFinanceLogic(props);
+  expect(logic.globalBal).toBe(34694505);
+  expect(logic.spendableBal).toBe(3793991);
+  expect(logic.fullWalletList.map(w => w.spendable)).toEqual([464100, 3329891, 0]);
+  const render = (walletView, showBalance) => renderToStaticMarkup(
+    <DashboardView {...props} logic={logic} walletView={walletView} showBalance={showBalance} />);
+  for (const view of ['chart', 'list']) {
+    const card = render(view, true).split('Cơ cấu ví tiền')[1];
+    expect(card).toContain('3.793.991');
+    expect(card).toContain('12.979.891');
+    expect(card).toContain('Có thể chi 3.329.891');
+    expect(card).toContain('Có thể chi 0');
+    expect(render(view, false)).not.toContain('3.329.891');
+  }
+});

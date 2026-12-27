@@ -13,6 +13,25 @@ import SalaryNotes from './SalaryNotes.jsx';
 const INCOME_COLOR = '#16A34A';
 const EXPENSE_COLOR = '#DC2626';
 
+function WalletAvailability({ wallet }) {
+  if (!wallet) return null;
+  const percent = wallet.value > 0 ? Math.min(100, wallet.spendable / wallet.value * 100) : 0;
+  return (
+    <div className="space-y-1.5 text-[11px] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className={wallet.spendable > 0 ? 'font-bold text-[#157A45]' : 'font-bold text-slate-500'}>
+          Có thể chi {utils.formatVND(wallet.spendable)}
+        </span>
+        {wallet.held > 0 && <span className="text-slate-500">Giữ hộ {utils.formatVND(wallet.held)}</span>}
+        {wallet.locked > 0 && <span className="text-slate-500">Khóa quỹ {utils.formatVND(wallet.locked)}</span>}
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-600" aria-hidden="true">
+        <div className="h-full rounded-full bg-emerald-500" style={{ width: percent + '%' }} />
+      </div>
+    </div>
+  );
+}
+
 function advisorTone(income, expense, rate) {
   if (!expense) return { label: 'Chưa chi', color: '#A3AED0', fill: '#4318FF',
     advice: 'Tháng này chưa ghi nhận khoản chi linh hoạt nào.' };
@@ -702,13 +721,27 @@ export default function DashboardView(props) {
               {walletView === 'list' ? <PieChart size={16} /> : <List size={16} />}
             </button>
           </div>
+          {logic.closingReady !== false && (
+            <div className="mb-4 rounded-2xl bg-[#F4F7FE] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#1B2559]">Tổng có thể chi</span>
+                <strong className="text-lg tabular-nums text-[#157A45]">{shownMoney(showBalance, Math.max(0, logic.spendableBal))}</strong>
+              </div>
+              {logic.spendableBal < 0 && <p className="text-xs expense-ink">Thiếu {shownMoney(showBalance, -logic.spendableBal)}</p>}
+              {logic.held > 0 && <p className="mt-1 text-xs leading-5 text-slate-500">
+                Ước tính theo ví, ưu tiên trừ tiền giữ hộ tại ví nhận.{logic.redistributed && ' Phần còn thiếu được trừ từ ví còn dư nhiều nhất.'}
+              </p>}
+              {logic.fullWalletList.some(w => w.value < w.locked) && <p className="mt-1 text-xs text-slate-500">Tổng đã trừ cả số dư âm và phần thiếu để đủ quỹ.</p>}
+            </div>
+          )}
           <div className="flex-1 min-h-[220px] relative">
             {logic.closingReady === false ? <p>Đang đối chiếu…</p> : selectedWalletDetail ? (
               <div className="absolute inset-0 flex flex-col">
                 <button type="button" onClick={() => setSelectedWalletDetail(null)} className="min-h-11 text-[10px] font-black text-[#05CD99] uppercase tracking-widest flex items-center gap-1 mb-4 hover:opacity-70">
                   <ChevronLeft size={14} /> QUAY LẠI ({selectedWalletDetail})
                 </button>
-                <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar space-y-2">
+                <WalletAvailability wallet={logic.fullWalletList.find(w => w.name === selectedWalletDetail)} />
+                <div className="mt-3 flex-1 overflow-y-auto pr-1 custom-scrollbar space-y-2">
                   {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').map((item) => (
                     <div key={item.id} className="border border-gray-50 rounded-xl bg-[#F8F9FA] p-3 flex justify-between items-center">
                       <div className="truncate pr-2">
@@ -732,7 +765,8 @@ export default function DashboardView(props) {
                 </div>
               )}
               {logic.positiveTotal > 0 ? (
-                <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng số dư ví'} onItemClick={setSelectedWalletDetail} />
+                <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng số dư ví'} onItemClick={setSelectedWalletDetail}
+                  renderDetail={wallet => <div className="px-1.5"><WalletAvailability wallet={wallet} /></div>} />
               ) : (
                 !logic.negativeWallets?.length && <DashboardChartEmpty label="Chưa có" />
               )}</>
@@ -750,12 +784,9 @@ export default function DashboardView(props) {
                     {wallet.locked > 0 && (
                       <p className="text-[9px] font-bold text-[#FFA800] leading-relaxed">
                         Khóa {wallet.locks.map((lock) => `${lock.name} ${shownMoney(showBalance, lock.amount)}`).join(' · ')}
-                        {' · '}sau khóa quỹ {shownMoney(showBalance, wallet.spendable)}
                       </p>
                     )}
-                    <div className="w-full bg-[#F4F7FE] rounded-full h-2 overflow-hidden">
-                      <div className="h-full rounded-full transition-all" style={{ width: `${logic.positiveTotal > 0 ? (Math.max(0, wallet.value) / logic.positiveTotal) * 100 : 0}%`, backgroundColor: wallet.color }} />
-                    </div>
+                    <WalletAvailability wallet={wallet} />
                   </div>
                 ))}
               </div>

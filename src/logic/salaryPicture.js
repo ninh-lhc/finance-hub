@@ -107,6 +107,31 @@ export function heldAt(rows, through = '9999-12-31') {
   }, 0);
 }
 
+// Remittances are not linked to individual collections. Release the paying
+// wallet's reserve first, then other wallets in order of first collection.
+export function heldByWalletAt(ordered, through) {
+  const reserved = new Map();
+  for (const row of ordered) {
+    if (row.date > through) break;
+    if (row.type === 'INCOME' && row.category === COLLECTION) {
+      reserved.set(row.wallet, (reserved.get(row.wallet) || 0) + Number(row.amount));
+    } else if (row.type === 'EXPENSE' && row.category === REMITTANCE) {
+      let left = Number(row.amount);
+      for (const wallet of new Set([row.linkedWallet || row.wallet, ...reserved.keys()])) {
+        const amount = reserved.get(wallet) || 0;
+        if (amount > left) {
+          reserved.set(wallet, amount - left);
+          break;
+        }
+        reserved.delete(wallet);
+        left -= amount;
+        if (!left) break;
+      }
+    }
+  }
+  return reserved;
+}
+
 export function isSalaryIncome(row) {
   return isCountedIncome(row) && ![PASS_THROUGH_INCOME, COLLECTION, REFUND, 'Hoàn chi cá nhân'].includes(row.category);
 }
@@ -293,6 +318,7 @@ export function buildFinanceContext(transactions, goals, reimbursementLinks = []
 
   return {
     heldAt: through => heldAt(ordered, through),
+    heldByWalletAt: through => heldByWalletAt(ordered, through),
     outstandingAt: (through = '9999-12-31') => open.reduce((sum, item) =>
       item.transaction.date > through || usesCurrentRules(item.transaction.date) !== usesCurrentRules(through) ? sum : sum + Number(item.transaction.amount)
         - item.payments.reduce((paid, p) => p.date > through ? paid : paid + p.amount, 0), 0),
