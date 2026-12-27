@@ -1,5 +1,5 @@
 import { PERSONAL_REFUND, EXTRA_INCOME, refundLedger } from './personalRefunds.js';
-import { isSalary } from './salaryPeriods.js';
+import { isSalary, salaryBudget } from './salaryPeriods.js';
 import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
 import { buildFinanceContext, heldAt, REFUND, COLLECTION, REMITTANCE, buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
@@ -200,7 +200,7 @@ function cashFlow(rows, wallets, goals, refunds, context) {
   return flow;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, context = buildFinanceContext(transactions, goals), refunds = refundLedger(transactions) }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, salaryPlan = salaryBudget(transactions, periodKey(year, month)), context = buildFinanceContext(transactions, goals), refunds = refundLedger(transactions) }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   const netRows = refunds.project(transactions);
   const childPaid = netRows.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
@@ -208,17 +208,17 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   const actual = jarSpending(netRows, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
   const flow = cashFlow(transactions, wallets, goals, refunds, context);
-  const ready = flow.salary > 0;
+  const ready = true;
   const movement = heldAt(transactions);
   const held = Math.max(0, heldBefore + movement);
-  const available = walletTotal - locked - held;
-  flow.opening = walletTotal - locked - flow.net + flow.locked - Math.max(0, heldBefore) + flow.initial;
+  const available = walletTotal - locked - held - salaryPlan.reserved;
+  flow.opening = walletTotal - locked - flow.net + flow.locked - Math.max(0, heldBefore) + flow.initial - salaryPlan.openingReserve;
   flow.collectionGap = movement + Math.max(0, heldBefore) - held;
   flow.receipts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const spent = SIX_JARS.reduce((sum, { id }) => sum + (actual.get(id) || 0), 0);
   flow.outside = flow.paid - spent;
   flow.otherPaid = flow.outside - childPaid - flow.advances;
-  const pool = ready ? Math.max(0, available + spent) : 0;
+  const pool = Math.max(0, available + spent);
   const limits = splitBalance(pool);
   const previous = jarSpending(refunds.project(previousTransactions), goals, assignments, settings.childCategory);
   const mappedPrevious = SIX_JARS.reduce((sum, { id }) => sum + (previous.get(id) || 0), 0);
@@ -226,17 +226,16 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
     id, label, weight, lastSpent: previous.get(id) || 0,
     spent: actual.get(id) || 0, limit: limits[i],
   }));
-  const transfers = ready ? balanceJars(jars) : [];
+  const transfers = balanceJars(jars);
   for (const jar of jars) {
-    if (!ready) Object.assign(jar, { allocation: 0, remaining: 0, shortfall: 0 });
     jar.share = jar.remaining;
   }
   const remainingTotal = jars.reduce((sum, jar) => sum + jar.remaining, 0);
-  const jarDifference = ready ? remainingTotal - available : null;
+  const jarDifference = remainingTotal - available;
 
   return {
     remainingTotal, jarDifference, held, personalExpense: spent + childPaid + unassigned,
-    flow, ready, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
+    flow, ready, salaryPlan, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
     previousUnassigned: previous.get('') || 0,
     jars,
   };
@@ -259,6 +258,7 @@ export function buildJarHistory({ history, ...options }) {
     heldBefore: heldAt(earlier),
     refunds: refundLedger([...earlier, ...options.transactions]),
     ...options,
+    salaryPlan: options.salaryPlan || salaryBudget([...earlier, ...options.transactions], current),
     context: options.context || buildFinanceContext([...earlier, ...options.transactions], options.goals, options.reimbursementLinks),
     walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
     previousTransactions: byMonth.get(previous),

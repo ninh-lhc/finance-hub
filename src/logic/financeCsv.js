@@ -222,6 +222,10 @@ function readLedgerMetadata(value) {
   for (const key of ['salaryPeriod', 'salaryBudgetMonth']) {
     if (typeof metadata[key] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(metadata[key])) data[key] = metadata[key];
   }
+  if (metadata.salaryUsage && typeof metadata.salaryUsage === 'object') {
+    data.salaryUsage = Object.fromEntries(Object.entries(metadata.salaryUsage).filter(([key, value]) =>
+      /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && Number.isSafeInteger(value) && value >= 0));
+  }
   if (Array.isArray(metadata.receiptParts) && metadata.receiptParts.length &&
       metadata.receiptParts.every(line => validDocumentId(line?.id) && typeof line.advance === 'boolean' &&
         Number.isSafeInteger(line.amount) && line.amount > 0) &&
@@ -540,7 +544,7 @@ export function serializeFinanceCsv(input) {
       String(t.amount ?? ''),
       ...(hasMetadata ? [escapeCsvField(JSON.stringify({
         id: t.id, wallet: t.wallet, linkedWallet: t.linkedWallet, createdAt: t.createdAt,
-        salaryPeriod: t.salaryPeriod, salaryBudgetMonth: t.salaryBudgetMonth,
+        salaryPeriod: t.salaryPeriod, salaryUsage: t.salaryUsage, salaryBudgetMonth: t.salaryBudgetMonth,
         transferId: t.transferId, goalId: t.goalId, goalDelta: t.goalDelta,
         goalBalanceRevision: t.goalBalanceRevision, fundRepaymentId: t.fundRepaymentId,
         goals: index === 0 ? goals : undefined,

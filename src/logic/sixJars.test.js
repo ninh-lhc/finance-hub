@@ -145,9 +145,9 @@ describe('6 jars based on previous spending', () => {
   it('counts a bonus only once, through wallet balances', () => {
     const transactions = [{ type: 'INCOME', category: 'Thưởng', amount: 1_000_000 }, expense('Ăn uống', 100_000)];
     const plan = buildSixJarPlan({ ...input, transactions, walletTotal: 900_000 });
-    expect(plan.jars[0]).toMatchObject({ share: 0, spent: 100_000, limit: 0 });
-    expect(plan.jars.reduce((sum, jar) => sum + jar.share, 0)).toBe(0);
-    expect(plan.ready).toBe(false);
+    expect(plan.jars[0]).toMatchObject({ share: 150000, spent: 100_000, limit: 250000 });
+    expect(plan.jars.reduce((sum, jar) => sum + jar.share, 0)).toBe(900000);
+    expect(plan.ready).toBe(true);
     transactions.push({ ...salary, amount: 1000000 });
     const paid = buildSixJarPlan({ ...input, transactions, walletTotal: 1900000 });
     expect(paid.jars[0]).toMatchObject({ share: 650000, spent: 100000, limit: 750000 });

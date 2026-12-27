@@ -30,14 +30,14 @@ it('uses only flexible spending for advice while keeping monthly expenses intact
     annualTransactions: transactions, goals: [], wallets: ['Bank'], walletBalances: { Bank: 1000000 } };
   const logic = deriveFinanceLogic(props);
   expect(logic.expense).toBe(8000000);
-  expect(cashFlowAdvisor(logic.monthData, logic.income)).toEqual({
-    expense: 4000000, spendRate: 40, safeCap: 8000000, overCap: -4000000,
+  expect(cashFlowAdvisor(logic.monthData, logic.spendableBal)).toEqual({
+    budget: 5000000, expense: 4000000, spendRate: 80, safeCap: 4000000, overCap: 0,
     topExpense: { name: 'Thiết bị', value: 2500000 },
   });
   const html = renderToStaticMarkup(<DashboardView {...props} logic={logic} showBalance walletView="chart" />);
   const card = html.split('Cố vấn dòng tiền')[1].split('</button>')[0];
-  expect(card).toContain('Khỏe');
-  expect(card).toContain('40%');
+  expect(card).toContain('Ổn');
+  expect(card).toContain('80%');
   expect(card).toContain('Thiết bị');
   expect(card).not.toContain('Con Cái');
 });

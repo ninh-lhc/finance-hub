@@ -13,6 +13,46 @@ import SalaryNotes from './SalaryNotes.jsx';
 const INCOME_COLOR = '#16A34A';
 const EXPENSE_COLOR = '#DC2626';
 
+function SalaryReserveCard({ item, available, onAdjust }) {
+  const [direction, setDirection] = useState(0);
+  const [amount, setAmount] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const { row, held, used, due } = item;
+  const canHold = Math.max(0, Math.min(used, available));
+  const max = direction === 1 ? held : canHold;
+  const action = 'rounded-xl px-3 py-2 text-xs font-bold bg-[#F4F7FE] text-[#4318FF] disabled:opacity-50';
+  const money = utils.formatVND;
+  return (
+    <section className="rounded-2xl border border-slate-100 bg-white p-5 text-sm text-[#1B2559]">
+      <h3 className="font-bold">Lương nhận trước · Kỳ {due.split('-').reverse().join('/')}</h3>
+      <p className="mt-1 text-xs text-slate-500">{row.wallet} · Nhận {money(row.amount)} ngày {utils.formatDisplayDate(row.date)}</p>
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+        <span>Đã phân bổ trước <strong>{money(used)}</strong></span>
+        <span>Giữ đến 01/{due.split('-').reverse().join('/')} <strong>{money(held)}</strong></span>
+      </div>
+      {onAdjust && !direction && <div className="mt-3 flex flex-wrap gap-2">
+        <button className={action} disabled={!held} onClick={() => setDirection(1)}>Sử dụng thêm</button>
+        <button className={action} disabled={!canHold} onClick={() => setDirection(-1)}>Giữ lại thêm</button>
+      </div>}
+      {!!direction && onAdjust && <div className="mt-3 grid gap-2">
+        <label className="grid gap-1 text-xs">{direction > 0 ? 'Sử dụng thêm' : 'Giữ lại thêm'} · Tối đa {money(max)}
+          <input inputMode="numeric" className="w-full rounded-xl bg-[#F4F7FE] p-3 text-sm font-bold" placeholder="0"
+            value={utils.formatInputNumber(amount)} onChange={e => setAmount(Number(utils.parseInputNumber(e.target.value)))} />
+        </label>
+        {amount > 0 && amount <= max && <p className="text-xs">Sau điều chỉnh còn giữ {money(held - direction * amount)}. Số dư ví giữ nguyên.</p>}
+        <div className="flex gap-2">
+          <button className={action} disabled={saving || !amount || amount > max} onClick={async () => {
+            setSaving(true);
+            if (await onAdjust(item, direction * amount)) setDirection(0);
+            setSaving(false);
+          }}>Xác nhận</button>
+          <button className={action} disabled={saving} onClick={() => { setAmount(0); setDirection(0); }}>Hủy</button>
+        </div>
+      </div>}
+    </section>
+  );
+}
+
 function WalletAvailability({ wallet }) {
   if (!wallet) return null;
   const percent = wallet.value > 0 ? Math.min(100, wallet.spendable / wallet.value * 100) : 0;
@@ -23,6 +63,7 @@ function WalletAvailability({ wallet }) {
           Có thể chi {utils.formatVND(wallet.spendable)}
         </span>
         {wallet.held > 0 && <span className="text-slate-500">Giữ hộ {utils.formatVND(wallet.held)}</span>}
+        {wallet.deferred > 0 && <span className="text-slate-500">Lương kỳ sau {utils.formatVND(wallet.deferred)}</span>}
         {wallet.locked > 0 && <span className="text-slate-500">Khóa quỹ {utils.formatVND(wallet.locked)}</span>}
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-600" aria-hidden="true">
@@ -35,14 +76,14 @@ function WalletAvailability({ wallet }) {
 function advisorTone(income, expense, rate) {
   if (!expense) return { label: 'Chưa chi', color: '#A3AED0', fill: '#4318FF',
     advice: 'Tháng này chưa ghi nhận khoản chi linh hoạt nào.' };
-  if (income <= 0) return { label: 'Chưa có thu', color: '#FFB547', fill: '#E3940A',
-    advice: 'Đã phát sinh chi linh hoạt. Ghi nhận thu nhập để xem tỷ lệ chi trong tháng.' };
+  if (income <= 0) return { label: 'Hết ngân sách', color: '#FFB547', fill: '#E3940A',
+    advice: 'Chi linh hoạt đã vượt phần tiền có thể phân bổ.' };
   if (rate < 50) return { label: 'Khỏe', color: '#05CD99', fill: '#05CD99',
-    advice: 'Chi linh hoạt đang dưới một nửa thu nhập tháng.' };
+    advice: 'Chi linh hoạt đang dưới một nửa ngân sách tháng.' };
   if (rate <= 80) return { label: 'Ổn', color: '#FFB547', fill: '#E3940A',
-    advice: 'Chi linh hoạt vẫn trong ngưỡng 80% thu nhập tháng.' };
+    advice: 'Chi linh hoạt vẫn trong ngưỡng 80% ngân sách tháng.' };
   return { label: 'Cần chú ý', color: '#FF938A', fill: '#EE5D50',
-    advice: 'Chi linh hoạt đã vượt 80% thu nhập tháng. Hãy xem lại danh mục chi nhiều nhất.' };
+    advice: 'Chi linh hoạt đã vượt 80% ngân sách tháng. Hãy xem lại danh mục chi nhiều nhất.' };
 }
 
 function compactVnd(amount) {
@@ -394,7 +435,7 @@ export default function DashboardView(props) {
     setActiveTab,
     setActiveSettingTab,
     cancelEdit,
-    childCategory,
+    childCategory, onAdjustSalary,
     monthComparison,
     handleEditTransaction,
     comparisonReady,
@@ -414,9 +455,9 @@ export default function DashboardView(props) {
     .map((month) => ({ ...month, label: `T${month.month + 1}` }));
   const surplus = logic.salaryPicture?.surplus ?? (logic.income - logic.expense);
   const expenseSlices = topExpenseSlices(logic.expenseChart);
-  const { expense: flexibleExpense, topExpense, spendRate, safeCap, overCap } =
-    cashFlowAdvisor(logic.monthData, logic.income, childCategory);
-  const advisor = advisorTone(logic.income, flexibleExpense, spendRate);
+  const { budget, expense: flexibleExpense, topExpense, spendRate, safeCap, overCap } =
+    cashFlowAdvisor(logic.monthData, logic.spendableBal, childCategory);
+  const advisor = advisorTone(budget, flexibleExpense, spendRate);
   const openTopExpense = () => {
     if (!topExpense) return;
     setSelectedExpenseCategory(topExpense.name);
@@ -486,6 +527,7 @@ export default function DashboardView(props) {
           <p className="relative text-2xl sm:text-[28px] font-black tracking-tight break-all leading-tight">{logic.closingReady === false ? 'Đang đối chiếu…' : shownMoney(showBalance, logic.spendableBal)}</p>
           {logic.closingReady !== false && <p className="relative text-[13px] text-white mt-2 leading-5">
             {logic.historical ? "Tổng ví" : "Thực tế"} {shownMoney(showBalance, logic.globalBal)} · Khóa quỹ {shownMoney(showBalance, logic.totalGoalsAmount)}
+            {logic.salaryPlan?.reserved > 0 && <> · Lương kỳ sau {shownMoney(showBalance, logic.salaryPlan.reserved)}</>}
             {logic.held > 0 && <> · Giữ hộ {shownMoney(showBalance, logic.held)}</>}
           </p>}
         </div>
@@ -557,6 +599,10 @@ export default function DashboardView(props) {
         </section>
       )}
 
+      {logic.closingReady !== false && logic.salaryPlan?.items.map(item => (
+        <SalaryReserveCard key={item.row.id + period + item.held} item={item} available={logic.spendableBal}
+          onAdjust={logic.isCurrentMonthView ? onAdjustSalary : null} />
+      ))}
       {sixJarsPanel}
 
       <div className={goalDone ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
@@ -573,15 +619,15 @@ export default function DashboardView(props) {
             <div className="mt-auto pt-6">
               <p className="text-[10px] font-bold uppercase tracking-widest text-white/75">Chi linh hoạt trong tháng</p>
               <p className="text-3xl font-black tabular-nums mt-1 tracking-tight" style={{ color: advisor.color }}>{utils.formatVND(flexibleExpense)}</p>
-              <p className="text-xs text-white/75 mt-1">Đã loại chi cho con và trả quỹ.</p>
-              {logic.income > 0 ? (
+              <p className="text-xs text-white/75 mt-1">Ngân sách {utils.formatVND(budget)} · Đã loại chi cho con, trả quỹ và lương giữ cho kỳ sau.</p>
+              {budget > 0 ? (
                 <p className="text-[13px] text-white/70 mt-2 leading-5">
                   Ngưỡng 80% là {compactVnd(safeCap)}. {overCap > 0 ? `Đang vượt ${compactVnd(overCap)}.` : overCap < 0 ? `Còn ${compactVnd(-overCap)} trước ngưỡng.` : 'Đúng ngưỡng 80%.'}
                 </p>
               ) : flexibleExpense > 0 ? (
-                <p className="text-[13px] text-white/70 mt-2 leading-5">Chưa có thu trong tháng nên chưa có ngưỡng.</p>
+                <p className="text-[13px] text-white/70 mt-2 leading-5">Không còn ngân sách để tính ngưỡng.</p>
               ) : null}
-              {logic.income > 0 && (
+              {budget > 0 && (
                 <div className="mt-4">
                   <div className="relative h-2.5">
                     <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -590,7 +636,7 @@ export default function DashboardView(props) {
                     <span className="absolute -top-1 h-4 w-0.5 rounded-full" style={{ left: '80%', background: '#fff' }} />
                   </div>
                   <div className="flex justify-between mt-2 text-[10px] font-bold uppercase tracking-widest text-white/75">
-                    <span>Tỷ lệ chi linh hoạt / thu nhập</span>
+                    <span>Tỷ lệ chi linh hoạt / ngân sách</span>
                     <span className="tabular-nums" style={{ color: advisor.color }}>{spendRate.toFixed(0)}%</span>
                   </div>
                 </div>
@@ -728,8 +774,8 @@ export default function DashboardView(props) {
                 <strong className="text-lg tabular-nums text-[#157A45]">{shownMoney(showBalance, Math.max(0, logic.spendableBal))}</strong>
               </div>
               {logic.spendableBal < 0 && <p className="text-xs expense-ink">Thiếu {shownMoney(showBalance, -logic.spendableBal)}</p>}
-              {logic.held > 0 && <p className="mt-1 text-xs leading-5 text-slate-500">
-                Ước tính theo ví, ưu tiên trừ tiền giữ hộ tại ví nhận.{logic.redistributed && ' Phần còn thiếu được trừ từ ví còn dư nhiều nhất.'}
+              {(logic.held > 0 || logic.salaryPlan?.reserved > 0) && <p className="mt-1 text-xs leading-5 text-slate-500">
+                Ước tính theo ví, ưu tiên trừ tiền giữ hộ và lương kỳ sau tại ví nhận.{logic.redistributed && ' Phần còn thiếu được trừ từ ví còn dư nhiều nhất.'}
               </p>}
               {logic.fullWalletList.some(w => w.value < w.locked) && <p className="mt-1 text-xs text-slate-500">Tổng đã trừ cả số dư âm và phần thiếu để đủ quỹ.</p>}
             </div>

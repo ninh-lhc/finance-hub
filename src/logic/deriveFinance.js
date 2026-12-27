@@ -1,3 +1,4 @@
+import { salaryBudget } from './salaryPeriods.js';
 import { isChildCategory, normalizeCategory } from './sixJars.js';
 import utils from '../utils/format.js';
 import { CHART_COLORS } from '../constants/theme.js';
@@ -5,7 +6,7 @@ import { filterByYearMonth, previousPeriod } from './monthComparison.js';
 import { heldByWalletAt, personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
 
-export function cashFlowAdvisor(rows, income, childCategory) {
+export function cashFlowAdvisor(rows, available, childCategory) {
   const totals = new Map();
   let expense = 0;
   for (const row of rows) {
@@ -22,9 +23,10 @@ export function cashFlowAdvisor(rows, income, childCategory) {
   for (const [name, value] of totals) {
     if (value > (topExpense?.value || 0)) topExpense = { name, value };
   }
-  const spendRate = income > 0 ? expense / income * 100 : 0;
-  const safeCap = income * 0.8;
-  return { expense, topExpense, spendRate, safeCap, overCap: expense - safeCap };
+  const budget = Math.max(0, available + expense);
+  const spendRate = budget > 0 ? expense / budget * 100 : 0;
+  const safeCap = budget * 0.8;
+  return { budget, expense, topExpense, spendRate, safeCap, overCap: expense - safeCap };
 }
 
 function weekExpenseIdentity(transaction) {
@@ -82,6 +84,7 @@ export const deriveFinanceLogic = ({
   transactions,
   annualTransactions,
   boundaryTransactions = [],
+  salaryHistory,
   walletBalances,
   selectedMonth,
   selectedYear,
@@ -161,9 +164,11 @@ export const deriveFinanceLogic = ({
     }, {});
   const expenseChart = Object.entries(expenseCats).sort((a,b) => b[1] - a[1]).map(([name, value]) => ({ name, value, color: getCategoryColor(name) }));
 
+  const salaryPlan = salaryBudget(salaryHistory || [...boundaryTransactions, ...annualTransactions], through.slice(0, 7));
   const held = Math.max(0, salaryPicture.held);
   const reserves = held ? context?.heldByWalletAt?.(through) ?? heldByWalletAt([...monthData].reverse(), through) : new Map();
   let unallocated = held;
+  let unassignedSalary = salaryPlan.reserved;
   const fullWalletList = (wallets || []).map((w) => {
       const bal = Number(walletBalances[w] || 0);
       const locks = locksForWallet(goals, w);
@@ -171,18 +176,24 @@ export const deriveFinanceLogic = ({
       const free = Math.max(0, bal - locked);
       const reserve = Math.min(unallocated, free, reserves.get(w) || 0);
       unallocated -= reserve;
-      return { name: w, value: bal, locked, held: reserve, spendable: free - reserve, locks, color: getWalletColor(w) };
+      const deferred = Math.min(free - reserve, salaryPlan.byWallet.get(w) || 0);
+      unassignedSalary -= deferred;
+      return { name: w, value: bal, locked, held: reserve, deferred, spendable: free - reserve - deferred, locks, color: getWalletColor(w) };
   });
   // If the receiving wallet no longer covers the reserve, set aside the
   // uncovered part from the largest available balances without changing cash.
-  const redistributed = unallocated > 0;
+  const redistributed = unallocated > 0 || unassignedSalary > 0;
   if (redistributed) {
     for (const wallet of [...fullWalletList].sort((a, b) => b.spendable - a.spendable)) {
       const reserve = Math.min(wallet.spendable, unallocated);
       wallet.held += reserve;
       wallet.spendable -= reserve;
       unallocated -= reserve;
-      if (!unallocated) break;
+      const salary = Math.min(wallet.spendable, unassignedSalary);
+      wallet.deferred += salary;
+      wallet.spendable -= salary;
+      unassignedSalary -= salary;
+      if (!unallocated && !unassignedSalary) break;
     }
   }
   const walletChart = fullWalletList.filter(d => d.value > 0);
@@ -336,12 +347,12 @@ export const deriveFinanceLogic = ({
     if (!goal?.wallet || !activeWallets.has(goal.wallet)) return sum;
     return sum + Number(goal.amount || 0);
   }, 0);
-  const spendableBal = globalBal - totalGoalsAmount - held;
+  const spendableBal = globalBal - totalGoalsAmount - held - salaryPlan.reserved;
 
   return {
     monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, positiveTotal, negativeWallets, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
-    totalGoalsAmount, held, redistributed, spendableBal, isCurrentMonthView,
+    totalGoalsAmount, held, salaryPlan, redistributed, spendableBal, isCurrentMonthView,
     salaryPicture,
     annualData: { scopeIncome, scopeExpense, scopeSurplus, scopeInitialBalance, scopeExpenseChart, avgMonthlyExpense, scopeTransactions: annualScopeData, picture: scopePicture }
   };

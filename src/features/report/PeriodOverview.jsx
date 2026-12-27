@@ -481,6 +481,23 @@ export default function PeriodOverview({
             <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={`Tỷ lệ tiết kiệm ${(period.savingsRate * 100).toFixed(1)}%`} toneClass="tone-surplus" />
             <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
           </div>
+          {period.salaryBreakdown && Object.values(period.salaryBreakdown).some(Boolean) && (
+            <section className="bg-white rounded-2xl border border-slate-100 p-5">
+              <dl className="grid gap-3 sm:grid-cols-3">
+                {[
+                  ['Lương thực nhận', period.salaryBreakdown.received],
+                  ['Lương theo kỳ', period.salaryBreakdown.byPeriod],
+                  ['Lương phân bổ vào ngân sách', period.salaryBreakdown.allocated],
+                ].map(([label, amount]) => (
+                  <div key={label}>
+                    <dt className="text-sm text-slate-500">{label}</dt>
+                    <dd className="font-bold tabular-nums">{utils.formatVND(amount)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-3 text-xs text-slate-500">Thu nhập tính theo ngày nhận lương. Phần giữ lại được đưa vào ngân sách khi đến kỳ hoặc khi bạn chọn dùng trước.</p>
+            </section>
+          )}
           <SalaryNotes picture={period.picture} hideAdvances />
           <FlowDetails advanceActions={advanceActions} picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
 

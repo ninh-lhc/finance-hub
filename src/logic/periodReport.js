@@ -1,3 +1,4 @@
+import { isSalary, salaryBudget, salaryForMonth } from './salaryPeriods.js';
 import { refundLedger } from './personalRefunds.js';
 import {
   expenseByCategory,
@@ -131,6 +132,18 @@ export function buildPeriodReport({
       .reduce((sum, item) => sum + item.amount, 0);
   }
   const months = monthsInRange(range.from, range.to);
+  // Salary allocations only have month precision.
+  const [year, month, day] = range.to.split('-').map(Number);
+  const fullMonths = range.from.endsWith('-01') && day === new Date(year, month, 0).getDate();
+  const salaries = historyRows.filter(row => isSalary(row) &&
+    (!wallet || wallet === 'ALL' || transactionWallet(row) === wallet));
+  const salaryBreakdown = fullMonths ? months.reduce((total, key) => {
+    const plan = salaryBudget(salaries, key);
+    total.received += plan.received;
+    total.byPeriod += salaryForMonth(salaries, key);
+    total.allocated += plan.allocated;
+    return total;
+  }, { received: 0, byPeriod: 0, allocated: 0 }) : null;
   const monthly = months.map((key) => {
     const monthTransactions = period.filter((transaction) => String(transaction.date || '').startsWith(key));
     const from = range.from.startsWith(key) ? range.from : `${key}-01`;
@@ -188,6 +201,7 @@ export function buildPeriodReport({
     .slice(0, TOP_EXPENSE_LIMIT);
 
   return {
+    salaryBreakdown,
     from: range.from,
     to: range.to,
     wallet: wallet || 'ALL',

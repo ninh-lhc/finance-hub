@@ -41,7 +41,7 @@ it('keeps last year closed and recognizes only the additional income', () => {
   const history=[{period:'2026-12',transactions:[salary,purchase]},{period:'2027-01',transactions:[refund]}];
   expect(plan([salary,purchase],5400000,history)).toMatchObject({spent:800000,available:4200000});
   const jan=buildJarHistory({settings,transactions:[refund],walletTotal:5400000,goals:[],repayments:[],history,year:2027,month:0});
-  expect(jan).toMatchObject({ready:false,available:5400000,flow:{opening:4200000,refunds:800000,receipts:[{amount:400000}]}});
+  expect(jan).toMatchObject({ready:true,remainingTotal:5400000,available:5400000,flow:{opening:4200000,refunds:800000,receipts:[{amount:400000}]}});
 });
 it('handles partial payments, excess, edits and deletion without phantom debt', () => {
   const rows=[salary,purchase,receive(300000),receive(550000,500000,'2026-12-25','final')];

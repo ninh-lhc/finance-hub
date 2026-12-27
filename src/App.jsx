@@ -29,7 +29,7 @@ import { deriveFinanceLogic, deriveTransactionView } from './logic/deriveFinance
 import GoogleAccess from './components/GoogleAccess.jsx';
 import { calculateWalletBalances } from './logic/balanceMaintenance.js';
 import { buildJarHistory, encodeJarSettings } from './logic/sixJars.js';
-import { isSalary, isSalaryMonth } from './logic/salaryPeriods.js';
+import { salaryFields, salaryForm, salaryReserve, budgetMonth } from './logic/salaryPeriods.js';
 import { buildMonthComparison, filterByYearMonth, previousPeriod } from './logic/monthComparison.js';
 import { buildMonthReport } from './logic/monthReport.js';
 import { deleteConfirmMessage } from './logic/deleteConfirm.js';
@@ -352,6 +352,7 @@ function Ledger({user}) {
       deriveFinanceLogic({
         transactions: reportRows,
         annualTransactions: reportYear,
+        salaryHistory: history?.flatMap(entry => entry.transactions),
         boundaryTransactions: reportBoundary,
         walletBalances: closing?.walletBalances || walletBalances,
         selectedMonth,
@@ -364,12 +365,12 @@ function Ledger({user}) {
         outstandingBorrow,
         context: financeContext,
       }),
-    [closing, reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
+    [history, closing, reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
   const sixJarPlan = useMemo(() => {
     if (!usesCurrentRules(selectedPeriod) || !sixJars || !history || !transactionsReady) return null;
     const plan = buildJarHistory({
-      settings: sixJars, transactions, history, goals, context: financeContext, repayments: fundRepayments,
+      settings: sixJars, transactions, history, goals, salaryPlan: coreLogic.salaryPlan, context: financeContext, repayments: fundRepayments,
       wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount, balancesAtClose: historical,
       year: selectedYear, month: selectedMonth,
     });
@@ -382,7 +383,34 @@ function Ledger({user}) {
       if (plan.ready) plan.jarDifference = plan.remainingTotal - coreLogic.spendableBal;
     }
     return plan;
-  }, [historical, selectedPeriod, wallets, walletBalances, sixJars, history, financeContext, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
+  }, [historical, selectedPeriod, wallets, walletBalances, sixJars, history, financeContext, coreLogic.salaryPlan, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
+
+  async function adjustSalary({ row, held, due }, delta) {
+    const month = utils.getLocalYMD().slice(0, 7);
+    if (!row.id || !Number.isSafeInteger(delta) || !delta || month !== selectedPeriod.slice(0, 7) ||
+        month >= due || delta > held || -delta > row.amount - held ||
+        (delta < 0 && -delta > coreLogic.spendableBal) || transactionHistory?.revision == null) {
+      showToast('Kiểm tra số tiền và tháng đang xem.', 'warning');
+      return false;
+    }
+    const period = row.date.slice(0, 7);
+    const ref = getDocRef('transactions_' + period.replace('-', '_'), row.id);
+    const guard = { ref: getDocRef('settings', 'receiptState'), revision: transactionHistory.revision };
+    try {
+      await runTransaction(db, async tx => {
+        const stored = (await tx.get(ref)).data();
+        if (!stored || stored.category !== 'Lương' || stored.type !== 'INCOME' || stored.amount !== row.amount ||
+            budgetMonth(stored) !== due || salaryReserve(stored, month) !== held) throw conflict();
+        await checkReceiptRevision(tx, guard, [period]);
+        tx.update(ref, { salaryUsage: { ...stored.salaryUsage, [month]: row.amount - held + delta } });
+      });
+      showToast('Đã điều chỉnh ngân sách. Số dư ví giữ nguyên.', 'success');
+      return true;
+    } catch (error) {
+      reportWriteError(error, 'Chưa thể điều chỉnh lương nhận trước.');
+      return false;
+    }
+  }
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);
@@ -624,9 +652,11 @@ function Ledger({user}) {
 
       if (modalType === 'TRANSACTION') {
           if (!payload.date) payload.date = utils.getLocalYMD();
-          for (const field of ['salaryPeriod', 'salaryBudgetMonth']) {
-            payload[field] = isSalary(payload) && isSalaryMonth(payload[field]) ? payload[field] : '';
-          }
+          const fields = salaryFields({ ...payload, originalTx });
+          if (!fields) return showToast('Số dùng trước phải lớn hơn 0 và nhỏ hơn tiền lương.', 'warning');
+          Object.assign(payload, fields);
+          delete payload.salaryMode;
+          delete payload.salaryEarly;
           if (!payload.wallet) payload.wallet = wallets[0];
           if (useLinkedWallet && formData.linkedWallet && formData.type === 'EXPENSE') payload.linkedWallet = formData.linkedWallet;
           else payload.linkedWallet = '';
@@ -938,7 +968,7 @@ function Ledger({user}) {
     setModalType('TRANSACTION');
     setEditingTxId(tx.id);
     if (tx.category.includes('Chuyển khoản')) { showToast('Hãy xóa và tạo lại đối với giao dịch luân chuyển tiền.', 'warning'); return; }
-    setFormData({ picks: tx.receiptParts?.length ? tx.receiptParts.map(({id, amount}) => ({id, amount})) : undefined, receiptExpenseId: tx.refundFor || financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.receiptParts?.length ? PERSONAL_REFUND : tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
+    setFormData({ ...salaryForm(tx), picks: tx.receiptParts?.length ? tx.receiptParts.map(({id, amount}) => ({id, amount})) : undefined, receiptExpenseId: tx.refundFor || financeContext?.linkedExpenseKey(tx) || financeContext?.receipt(tx)?.allocations[0]?.expense.id || '', type: tx.type, amount: tx.amount, note: tx.note, wallet: tx.wallet, category: tx.receiptParts?.length ? PERSONAL_REFUND : tx.category, date: tx.date, salaryPeriod: tx.salaryPeriod || '', salaryBudgetMonth: tx.salaryBudgetMonth || '', linkedWallet: tx.linkedWallet || '', goalId: tx.goalId || '', originalTx: tx });
     setUseLinkedWallet(!!tx.linkedWallet);
     setShowModal(true);
   };
@@ -1125,6 +1155,7 @@ function Ledger({user}) {
          )}
          {activeTab === 'dashboard' && (
             <DashboardView
+              onAdjustSalary={adjustSalary}
               advances={financeContext?.advances(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-31') || []}
               onReceive={openAdvanceReceipt}
               logic={logic}
@@ -1316,6 +1347,7 @@ function Ledger({user}) {
       {/* --- GIAO DIỆN NHẬP GIAO DỊCH (MODAL) --- */}
       {showModal && (
             <TransactionModal
+              childCategory={sixJars?.childCategory}
               receiptOptions={receiptOptions}
               receiptPlan={receiptPlan}
               currentLoans={currentLoans}

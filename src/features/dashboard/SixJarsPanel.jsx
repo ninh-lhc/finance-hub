@@ -139,16 +139,16 @@ function JarAdjustments({ plan }) {
 }
 
 function BudgetOverview({ plan }) {
-  const { flow, ready } = plan;
+  const { flow, salaryPlan } = plan;
   const money = utils.formatVND;
   const line = (label, value) => (
     <div className="flex justify-between gap-4"><span>{label}</span><strong>{money(value)}</strong></div>
   );
-  const groups = ready ? [
+  const groups = flow.payday ? [
     ['Nhận thêm trước lương', row => row.date < flow.payday],
     ['Nhận thêm cùng ngày lương', row => row.date === flow.payday],
     ['Nhận thêm sau lương', row => row.date > flow.payday],
-  ] : [['Đã nhận trước lương', () => true]];
+  ] : [['Thu khác trong tháng', () => true]];
   const receiptList = (label, rows, amount) => rows.length > 0 && (
     <details key={label}>
       <summary className="cursor-pointer">{line(label, amount)}</summary>
@@ -164,7 +164,7 @@ function BudgetOverview({ plan }) {
           <strong className="mt-1 block text-xl text-[#1B2559]">{money(plan.available)}</strong>
         </span>
         <span>Đã chi trong 6 hũ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
-        <span>Ngân sách 6 hũ (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong></span>
+        <span>Ngân sách 6 hũ (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.pool)}</strong></span>
         <span>Chi tiêu cá nhân<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.personalExpense)}</strong>
           <span className="block mt-1">6 hũ + chi cho con {money(plan.childPaid)}{!!plan.unassigned && ' + chưa gán ' + money(plan.unassigned)}</span>
         </span>
@@ -175,6 +175,8 @@ function BudgetOverview({ plan }) {
         <div className="space-y-2">
           {line('Dư đầu kỳ (ước tính)', flow.opening)}
           {line('Lương thực nhận', flow.salary)}
+          {!!salaryPlan?.deferred && line('Giữ cho kỳ lương sau', -salaryPlan.deferred)}
+          {!!salaryPlan?.released && line('Mở khóa lương đã nhận trước', salaryPlan.released)}
           {groups.map(([label, test]) => {
             const rows = flow.receipts.filter(test);
             return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
@@ -191,12 +193,14 @@ function BudgetOverview({ plan }) {
           {!!flow.otherPaid && line('Khoản khác ngoài 6 hũ', -flow.otherPaid)}
         </div>
         <div className="space-y-2">
-          {ready && line('Ngân sách 6 hũ cả tháng', plan.pool)}
+          {line('Ngân sách 6 hũ cả tháng', plan.pool)}
           {line('Chi trong 6 hũ', -plan.spent)}
-          {ready && line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
+          {line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
           {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · sau khóa quỹ', value)}</div>)}
           {!!plan.held && plan.walletParts && line('Trừ tiền giữ hộ', -plan.held)}
+          {!!salaryPlan?.reserved && plan.walletParts && line('Trừ lương giữ cho kỳ sau', -salaryPlan.reserved)}
           {line('Tiền khả dụng', plan.available)}
+          {!!salaryPlan?.reserved && !plan.walletParts && line('Lương giữ cho kỳ sau', salaryPlan.reserved)}
           {!!plan.held && !plan.walletParts && line('Đang giữ hộ', plan.held)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
@@ -218,7 +222,7 @@ function jarStatus(jar, usage) {
   return ['idle', 'Chưa chi'];
 }
 
-function JarCard({ ready, jar, assigned, children }) {
+function JarCard({ jar, assigned, children }) {
   const Icon = jarIcons[jar.id];
   const over = jar.remaining < 0;
   const usage = jar.limit > 0 ? (jar.spent / jar.limit) * 100 : null;
@@ -234,12 +238,12 @@ function JarCard({ ready, jar, assigned, children }) {
             {jar.label}
             <span className="ml-auto text-xs font-medium text-slate-600">{jar.id === 'giving' ? '≤ 500k' : jar.weight + '%'}</span>
           </h3>
-          <p className="mt-2 text-xs text-slate-600">{ready ? 'Còn lại' : 'Chờ lương'}</p>
+          <p className="mt-2 text-xs text-slate-600">Còn lại</p>
           <p className="break-words text-lg font-bold tracking-tight text-[color:var(--status-ink)]">
-            {ready ? utils.formatVND(jar.remaining) : '—'}
+            {utils.formatVND(jar.remaining)}
           </p>
           <p className="mt-2 text-xs font-semibold text-[color:var(--status-ink)]">Đã chi {utils.formatVND(jar.spent)}</p>
-          <p className="text-xs text-slate-600">{ready ? description : 'Đã ghi nhận theo danh mục'}</p>
+          <p className="text-xs text-slate-600">{description}</p>
         </div>
       </div>
       <details className="mt-2 border-t border-slate-200 text-xs text-slate-600">
@@ -384,17 +388,17 @@ export default function SixJarsPanel({ settings, categories: expenseCategories, 
         <>
           <BudgetOverview plan={plan} />
           {!!plan.jarDifference && <p role="alert" className="text-sm expense-ink">Tổng còn lại trong 6 hũ lệch tiền khả dụng {utils.formatVND(Math.abs(plan.jarDifference))}.</p>}
-          <p className="text-xs text-slate-600">{plan.ready ? 'Dành tối đa 500.000 đ cho Hiếu hỉ mỗi tháng. Phần còn lại chia theo tỷ lệ. Mức đầy là tỷ lệ đã chi.' : 'Chưa chia hũ. Các khoản chi từ đầu tháng sẽ được tính khi nhận lương.'}</p>
-          {plan.ready && plan.pool < GIVING_AMOUNT && <p role="status" className="text-sm expense-ink">Tháng này chỉ đủ dành {utils.formatVND(plan.pool)} cho Hiếu hỉ.</p>}
+          <p className="text-xs text-slate-600">Dư đầu tháng được chia ngay. Dành tối đa 500.000 đ cho Hiếu hỉ, phần còn lại chia theo tỷ lệ.</p>
+          {plan.pool < GIVING_AMOUNT && <p role="status" className="text-sm expense-ink">Tháng này chỉ đủ dành {utils.formatVND(plan.pool)} cho Hiếu hỉ.</p>}
           {!!plan.difference && <p role="alert" className="text-sm expense-ink">Số dư ví lệch lịch sử giao dịch {utils.formatVND(plan.difference)}. Kiểm tra số dư ban đầu hoặc giao dịch còn thiếu.</p>}
           {plan.available < 0 && <p role="alert">Thiếu {utils.formatVND(-plan.available)} so với tiền đã khóa.</p>}
-          {plan.ready && <JarAdjustments plan={plan} />}
+          <JarAdjustments plan={plan} />
           <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {plan.jars.map((jar) => {
               const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
               const assigned = [...savedAssignments.keys()].filter(inJar);
               return (
-                <JarCard ready={plan.ready} key={jar.id} jar={jar} assigned={assigned}>
+                <JarCard key={jar.id} jar={jar} assigned={assigned}>
                   <CategorySpending assigned={assigned} transactions={transactions} onOpenTransaction={onOpenTransaction} />
                 </JarCard>
               );

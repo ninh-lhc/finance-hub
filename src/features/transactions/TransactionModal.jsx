@@ -1,8 +1,9 @@
 import { sortedCategories } from '../../logic/walletCategoryEntities.js';
+import { categoryHint, expensePrompt, suggestExpenses } from '../../logic/expenseSuggestions.js';
 import { useState } from 'react';
 import { PERSONAL_REFUND } from '../../logic/personalRefunds.js';
 import { X } from 'lucide-react';
-import { isSalary } from '../../logic/salaryPeriods.js';
+import { isSalary, budgetMonth, salaryFields } from '../../logic/salaryPeriods.js';
 import utils from '../../utils/format.js';
 import { locksForWallet } from '../../logic/planningEntities.js';
 import { goalAmountAfterUndo, goalsOnWallet, readGoalBalanceLink } from '../../logic/goalMovement.js';
@@ -45,7 +46,7 @@ function goalActionHint(goals, goalId, amount, direction, previousLink) {
 
 export default function TransactionModal(props) {
   const {
-    editingTxId,
+    editingTxId, childCategory,
     formData,
     setFormData,
     categories,
@@ -61,6 +62,16 @@ export default function TransactionModal(props) {
   } = props;
 
   const [query, setQuery] = useState('');
+  const suggestions = formData.type === 'EXPENSE'
+    ? suggestExpenses(formData.note, categories.EXPENSE || [], childCategory) : [];
+  const prompt = formData.type === 'EXPENSE' ? expensePrompt(formData.note, suggestions) : '';
+  const chooseCategory = category => {
+    setQuery('');
+    setFormData({ ...formData, category, receiptExpenseId: '', picks: [] });
+  };
+  const salaryDate = formData.date || utils.getLocalYMD();
+  const advanceSalary = isSalary(formData) && budgetMonth(formData) > salaryDate.slice(0, 7);
+  const allocation = advanceSalary && salaryFields({ ...formData, date: salaryDate });
   const isRefund = formData.type === 'INCOME' && formData.category === PERSONAL_REFUND;
   const isReceipt = !isClosedAdvanceMonth(formData) && formData.type === 'INCOME' && formData.category === PASS_THROUGH_INCOME;
   const matches = receiptOptions.filter(({transaction: row}) =>
@@ -148,7 +159,7 @@ export default function TransactionModal(props) {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs">Kỳ lương
                 <input type="month" className="min-w-0 rounded-xl bg-[#F4F7FE] p-2" value={formData.salaryPeriod || ''}
-                  onChange={(event) => setFormData({ ...formData, salaryPeriod: event.target.value })} />
+                  onChange={(event) => setFormData({ ...formData, salaryPeriod: event.target.value, salaryBudgetMonth: '', salaryMode: 'hold', salaryEarly: '' })} />
               </label>
               <p className="text-xs text-slate-600 sm:col-span-2">Để trống để dùng tháng tiền về. Nếu nhận gộp, ghi từng phần với cùng ngày nhận.</p>
             </div>
@@ -160,9 +171,47 @@ export default function TransactionModal(props) {
             </div>
           </div>
 
+          {advanceSalary && (
+            <div className="space-y-2 rounded-2xl bg-[#F4F7FE] p-3 text-xs">
+              <label className="grid gap-2 font-bold">Lương nhận trước
+                <select className="rounded-xl bg-white p-3" value={formData.salaryMode || 'hold'}
+                  onChange={e => setFormData({ ...formData, salaryMode: e.target.value })}>
+                  <option value="hold">Giữ toàn bộ cho đúng kỳ</option>
+                  <option value="part">Sử dụng trước một phần</option>
+                  <option value="all">Dùng hết trong tháng nhận</option>
+                </select>
+              </label>
+              {formData.salaryMode === 'part' && <label className="grid gap-2">Số dùng trước trong tháng nhận
+                <input className="w-full rounded-xl bg-white p-3 font-bold" inputMode="numeric"
+                  value={utils.formatInputNumber(formData.salaryEarly)} placeholder="0"
+                  onChange={e => setFormData({ ...formData, salaryEarly: utils.parseInputNumber(e.target.value) })} />
+              </label>}
+              {allocation ? <p>Giữ đến 01/{budgetMonth(formData).split('-').reverse().join('/')} · <strong>{utils.formatVND(Number(formData.amount || 0) - allocation.salaryUsage[salaryDate.slice(0, 7)])}</strong></p>
+                : <p className="expense-ink">Nhập số dùng trước lớn hơn 0 và nhỏ hơn tiền lương.</p>}
+            </div>
+          )}
           <div className="space-y-1.5">
             <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Nội dung</label>
             <input type="text" className="w-full p-4 bg-[#F4F7FE] rounded-2xl font-black text-xs text-[#2B3674] outline-none border-2 border-transparent focus:border-[#4318FF]/20" placeholder={formData.type === 'TRANSFER' ? 'Mượn quỹ, trả quỹ, chuyển ví…' : linked ? 'Ghi chú (nếu có)' : 'Mua sắm, ăn sáng...'} value={formData.note || ''} onChange={e => setFormData({...formData, note: e.target.value})} />
+            {prompt && <p className="px-1 pt-1 text-xs leading-5 text-slate-500">{prompt}</p>}
+            {suggestions.length > 0 && (
+              <div role="group" aria-label="Gợi ý danh mục" className="grid gap-1.5 pt-1">
+                <span className="text-[11px] font-semibold text-slate-500">Gợi ý theo nội dung · Bấm để chọn</span>
+                {suggestions.map(name => {
+                  const selected = name === formData.category;
+                  return (
+                    <button key={name} type="button" aria-pressed={selected} disabled={isSavingTransaction}
+                      onClick={() => chooseCategory(name)}
+                      className={`min-h-9 w-full break-words rounded-xl border px-3 py-2 text-left text-xs font-bold transition-colors ${selected
+                        ? 'bg-[#4318FF] border-transparent text-white'
+                        : 'bg-[#F4F7FE] text-[#4318FF] border-transparent hover:border-indigo-400'}`}>
+                      <span>{selected && <span aria-hidden="true">✓ </span>}{name}</span>
+                      <span className="block mt-1 text-[11px] leading-4 font-normal">{categoryHint(name, childCategory)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -183,12 +232,34 @@ export default function TransactionModal(props) {
             ) : (
               <div className="space-y-1.5">
                 <label className="text-[9px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Danh mục</label>
-                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={linked ? PERSONAL_REFUND : formData.category || ''} onChange={e => { setQuery(''); setFormData({...formData, category: e.target.value, receiptExpenseId: '', picks: []}); }}>
+                <select className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none cursor-pointer border-2 border-transparent focus:border-[#4318FF]/20" value={linked ? PERSONAL_REFUND : formData.category || ''} onChange={e => chooseCategory(e.target.value)}>
                   {sortedCategories((categories[formData.type === 'INCOME' ? 'INCOME' : 'EXPENSE'] || []).filter(c => !['Hoàn tiền mua hàng', PASS_THROUGH_INCOME].includes(c) || (!linked && formData.category === c)), categoryLabel).map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
                 </select>
               </div>
             )}
           </div>
+
+          {formData.type === 'EXPENSE' && (
+            <details className="text-xs text-slate-500">
+              <summary className="cursor-pointer font-bold text-[#4318FF]">Phân biệt danh mục</summary>
+              <div className="mt-2 max-h-56 overflow-y-auto overscroll-contain custom-scrollbar">
+                {sortedCategories(categories.EXPENSE || []).map(name => (
+                  <button key={name} type="button" disabled={isSavingTransaction}
+                    aria-pressed={name === formData.category}
+                    className="block w-full rounded-xl px-3 py-2 text-left hover:bg-[#F4F7FE]"
+                    onClick={event => {
+                      const guide = event.currentTarget.closest('details');
+                      chooseCategory(name);
+                      guide.open = false;
+                      guide.querySelector('summary').focus();
+                    }}>
+                    <strong className="block text-[#1B2559]">{name === formData.category && '✓ '}{name}</strong>
+                    <span className="block mt-1 leading-4">{categoryHint(name, childCategory)}</span>
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
 
           {linked && (
             <div className="space-y-3 rounded-2xl border border-slate-200 p-4 text-sm text-[#1B2559]">
@@ -321,7 +392,7 @@ export default function TransactionModal(props) {
             <input type="date" className="w-full p-4 bg-[#F4F7FE] rounded-2xl text-[10px] font-black outline-none border-2 border-transparent focus:border-[#4318FF]/20" value={formData.date || utils.getLocalYMD()} onChange={e => setFormData({...formData, date: e.target.value})} />
           </div>
 
-          <button onClick={onSaveTransaction} disabled={goalBlocked || isSavingTransaction || (linked && !receiptPlan?.valid)} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
+          <button onClick={onSaveTransaction} disabled={(advanceSalary && !allocation) || goalBlocked || isSavingTransaction || (linked && !receiptPlan?.valid)} className={`w-full py-5 rounded-2xl font-black text-[10px] text-white shadow-xl uppercase tracking-[0.3em] active:scale-95 transition-all mt-4 disabled:opacity-40 disabled:cursor-not-allowed ${editingTxId ? 'bg-[#05CD99]' : formData.type === 'INCOME' ? 'bg-[#05CD99]' : formData.type === 'EXPENSE' ? 'bg-[#EE5D50]' : 'bg-[#4318FF]'}`}>
             {isSavingTransaction ? 'Đang lưu...' : editingTxId ? 'Lưu thay đổi' : 'Xác nhận giao dịch'}
           </button>
         </div>
