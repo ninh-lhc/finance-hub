@@ -1,8 +1,31 @@
+import { isChildCategory, normalizeCategory } from './sixJars.js';
 import utils from '../utils/format.js';
 import { CHART_COLORS } from '../constants/theme.js';
 import { filterByYearMonth, previousPeriod } from './monthComparison.js';
 import { personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
+
+export function cashFlowAdvisor(rows, income, childCategory) {
+  const totals = new Map();
+  let expense = 0;
+  for (const row of rows) {
+    if (!isSalaryExpense(row) || row.fundRepaymentId || row.transferId) continue;
+    const name = row.category || 'Khác';
+    if (isChildCategory(name, childCategory)) continue;
+    const key = normalizeCategory(name);
+    if (/^(tra|hoan)( tien)?( ve| vao)? quy( khan cap)?$/.test(key)) continue;
+    const amount = Number(row.amount || 0);
+    expense += amount;
+    totals.set(name, (totals.get(name) || 0) + amount);
+  }
+  let topExpense = null;
+  for (const [name, value] of totals) {
+    if (value > (topExpense?.value || 0)) topExpense = { name, value };
+  }
+  const spendRate = income > 0 ? expense / income * 100 : 0;
+  const safeCap = income * 0.8;
+  return { expense, topExpense, spendRate, safeCap, overCap: expense - safeCap };
+}
 
 function weekExpenseIdentity(transaction) {
   return transaction.id || `${transaction.date}|${transaction.amount}|${transaction.category}|${transaction.note || ''}`;

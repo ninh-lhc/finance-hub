@@ -1,3 +1,4 @@
+import { cashFlowAdvisor } from '../../logic/deriveFinance.js';
 import { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, Calendar, Eye, Wallet, ArrowUpRight, ArrowDownLeft, Landmark, BarChart3, Zap,
@@ -12,13 +13,17 @@ import SalaryNotes from './SalaryNotes.jsx';
 const INCOME_COLOR = '#16A34A';
 const EXPENSE_COLOR = '#DC2626';
 
-function advisorTone(income, expense) {
-  if (income <= 0 && expense <= 0) return { label: 'Chưa có số', color: '#A3AED0', fill: '#4318FF' };
-  if (income <= 0) return { label: 'Khẩn', color: '#FF938A', fill: '#EE5D50' };
-  const rate = (expense / income) * 100;
-  if (rate < 50) return { label: 'Khỏe', color: '#05CD99', fill: '#05CD99' };
-  if (rate <= 80) return { label: 'Ổn', color: '#FFB547', fill: '#E3940A' };
-  return { label: 'Khẩn', color: '#FF938A', fill: '#EE5D50' };
+function advisorTone(income, expense, rate) {
+  if (!expense) return { label: 'Chưa chi', color: '#A3AED0', fill: '#4318FF',
+    advice: 'Tháng này chưa ghi nhận khoản chi linh hoạt nào.' };
+  if (income <= 0) return { label: 'Chưa có thu', color: '#FFB547', fill: '#E3940A',
+    advice: 'Đã phát sinh chi linh hoạt. Ghi nhận thu nhập để xem tỷ lệ chi trong tháng.' };
+  if (rate < 50) return { label: 'Khỏe', color: '#05CD99', fill: '#05CD99',
+    advice: 'Chi linh hoạt đang dưới một nửa thu nhập tháng.' };
+  if (rate <= 80) return { label: 'Ổn', color: '#FFB547', fill: '#E3940A',
+    advice: 'Chi linh hoạt vẫn trong ngưỡng 80% thu nhập tháng.' };
+  return { label: 'Cần chú ý', color: '#FF938A', fill: '#EE5D50',
+    advice: 'Chi linh hoạt đã vượt 80% thu nhập tháng. Hãy xem lại danh mục chi nhiều nhất.' };
 }
 
 function compactVnd(amount) {
@@ -370,7 +375,7 @@ export default function DashboardView(props) {
     setActiveTab,
     setActiveSettingTab,
     cancelEdit,
-    generateDashboardAdvice,
+    childCategory,
     monthComparison,
     handleEditTransaction,
     comparisonReady,
@@ -390,12 +395,9 @@ export default function DashboardView(props) {
     .map((month) => ({ ...month, label: `T${month.month + 1}` }));
   const surplus = logic.salaryPicture?.surplus ?? (logic.income - logic.expense);
   const expenseSlices = topExpenseSlices(logic.expenseChart);
-  const spendRate = logic.income > 0 ? (logic.expense / logic.income) * 100 : 0;
-  const advisor = advisorTone(logic.income, logic.expense);
-  const safeCap = logic.income * 0.8;
-  const overCap = logic.expense - safeCap;
-  const remaining = surplus;
-  const topExpense = (logic.expenseChart || [])[0] || null;
+  const { expense: flexibleExpense, topExpense, spendRate, safeCap, overCap } =
+    cashFlowAdvisor(logic.monthData, logic.income, childCategory);
+  const advisor = advisorTone(logic.income, flexibleExpense, spendRate);
   const openTopExpense = () => {
     if (!topExpense) return;
     setSelectedExpenseCategory(topExpense.name);
@@ -548,15 +550,16 @@ export default function DashboardView(props) {
               </div>
               <span className="shrink-0 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-widest" style={{ background: `${advisor.color}22`, color: advisor.color }}>{advisor.label}</span>
             </div>
-            <p className="text-sm text-white leading-relaxed font-medium mt-4">&quot;{generateDashboardAdvice()}&quot;</p>
+            <p className="text-sm text-white leading-relaxed font-medium mt-4">{advisor.advice}</p>
             <div className="mt-auto pt-6">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-white/75">Còn lại trong tháng</p>
-              <p className="text-3xl font-black tabular-nums mt-1 tracking-tight" style={{ color: remaining >= 0 ? '#05CD99' : '#FF938A' }}>{compactVnd(remaining)}</p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/75">Chi linh hoạt trong tháng</p>
+              <p className="text-3xl font-black tabular-nums mt-1 tracking-tight" style={{ color: advisor.color }}>{utils.formatVND(flexibleExpense)}</p>
+              <p className="text-xs text-white/75 mt-1">Đã loại chi cho con và trả quỹ.</p>
               {logic.income > 0 ? (
                 <p className="text-[13px] text-white/70 mt-2 leading-5">
                   Ngưỡng 80% là {compactVnd(safeCap)}. {overCap > 0 ? `Đang vượt ${compactVnd(overCap)}.` : overCap < 0 ? `Còn ${compactVnd(-overCap)} trước ngưỡng.` : 'Đúng ngưỡng 80%.'}
                 </p>
-              ) : logic.expense > 0 ? (
+              ) : flexibleExpense > 0 ? (
                 <p className="text-[13px] text-white/70 mt-2 leading-5">Chưa có thu trong tháng nên chưa có ngưỡng.</p>
               ) : null}
               {logic.income > 0 && (
@@ -568,7 +571,7 @@ export default function DashboardView(props) {
                     <span className="absolute -top-1 h-4 w-0.5 rounded-full" style={{ left: '80%', background: '#fff' }} />
                   </div>
                   <div className="flex justify-between mt-2 text-[10px] font-bold uppercase tracking-widest text-white/75">
-                    <span>Vạch trắng là ngưỡng 80%</span>
+                    <span>Tỷ lệ chi linh hoạt / thu nhập</span>
                     <span className="tabular-nums" style={{ color: advisor.color }}>{spendRate.toFixed(0)}%</span>
                   </div>
                 </div>
@@ -576,7 +579,7 @@ export default function DashboardView(props) {
               {topExpense && (
                 <button type="button" onClick={openTopExpense} className="mt-4 w-full min-h-11 text-left rounded-2xl bg-white/5 hover:bg-white/10 px-4 py-3 flex items-center justify-between gap-3">
                   <span className="min-w-0">
-                    <span className="block text-[10px] font-bold uppercase tracking-widest text-white/75">Khoản chi lớn nhất</span>
+                    <span className="block text-[10px] font-bold uppercase tracking-widest text-white/75">Danh mục chi linh hoạt lớn nhất</span>
                     <span className="block text-sm font-black mt-1 truncate">{topExpense.name}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 shrink-0 text-sm font-black text-[#FF938A] tabular-nums">

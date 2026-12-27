@@ -461,18 +461,6 @@ function Ledger({user}) {
 
   const logic = { historyDifferences: closing?.differences, historical, closingReady: !!financeContext && (!historical || !!closing), ...coreLogic, ...viewLogic, grossRows: coreLogic.monthData.map(row => row.sourceReceipt || row) };
 
-  // AI Cố vấn
-  const generateDashboardAdvice = () => {
-    const rate = logic.income > 0 ? (logic.expense / logic.income * 100) : 0;
-    if (logic.income === 0 && logic.expense > 0) return "Cảnh báo! Bạn đang chi tiêu mà chưa ghi nhận nguồn thu nào trong tháng này.";
-    if (logic.income > 0) {
-      if (rate < 50) return "Tài chính cực kỳ khỏe mạnh! Hãy tiếp tục duy trì tỷ suất tiết kiệm tuyệt vời này nhé.";
-      if (rate <= 80) return "Chi tiêu đang ở mức hợp lý. Chú ý các khoản phát sinh nhỏ để tối ưu thêm tích lũy.";
-      return "Cảnh báo khẩn! Tốc độ tiêu tiền của bạn đang quá nhanh so với thu nhập. Hãy rà soát lại ngay!";
-    }
-    return "Hãy ghi nhận giao dịch đầu tiên để AI bắt đầu phân tích sức khỏe tài chính của bạn nhé.";
-  };
-
   const generateAnnualAIAdvice = () => {
      const { scopeIncome, scopeExpense, scopeSurplus, scopeExpenseChart, avgMonthlyExpense } = logic.annualData;
      if (scopeIncome === 0 && scopeExpense === 0) return "Chưa có đủ dữ liệu để chuyên gia AI phân tích xu hướng chi tiêu.";
@@ -1156,7 +1144,7 @@ function Ledger({user}) {
               setActiveTab={setActiveTab}
               setActiveSettingTab={setActiveSettingTab}
               cancelEdit={cancelEdit}
-              generateDashboardAdvice={generateDashboardAdvice}
+              childCategory={sixJars?.childCategory}
               monthComparison={monthComparison}
               comparisonReady={comparisonReady}
               sixJarsPanel={user && usesCurrentRules(selectedPeriod) ? (

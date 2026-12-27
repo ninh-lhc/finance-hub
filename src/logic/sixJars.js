@@ -40,9 +40,16 @@ export function decodeJarSettings(settings, categories = []) {
   return { ...config, categoryJars: [...assignments] };
 }
 
-function normalizeCategory(value) {
+export function normalizeCategory(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
     .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const childAlias = /^(tien (cho )?con|chi phi (cho )?con|nuoi con|chu cap (cho )?con|cho con|con cai)$/;
+
+export function isChildCategory(name, configured) {
+  const key = normalizeCategory(name);
+  return key === 'chi cho con' || childAlias.test(key) || (!!configured && key === normalizeCategory(configured));
 }
 
 // Offer the new categories without writing to Firestore on login.
@@ -77,7 +84,7 @@ export function matchJar(category, childCategory) {
 
 export function suggestJarSettings(categories) {
   const childCategory = categories.find((category) => normalizeCategory(category) === 'chi cho con')
-    || categories.find((category) => /^(tien (cho )?con|chi phi (cho )?con|nuoi con|chu cap (cho )?con|cho con|con cai)$/.test(normalizeCategory(category)))
+    || categories.find(category => isChildCategory(category))
     || DEFAULT_JAR_SETTINGS.childCategory;
   return {
     ...DEFAULT_JAR_SETTINGS,
