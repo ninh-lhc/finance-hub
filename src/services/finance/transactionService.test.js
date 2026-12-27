@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { deleteTransactionFromFirestore, saveTransactionToFirestore } from './transactionService.js';
+import { buildPeriodReport } from '../../logic/periodReport.js';
+import { calculateWalletBalances } from '../../logic/balanceMaintenance.js';
+import { settleAdvanceToPersonal, deleteTransactionFromFirestore, saveTransactionToFirestore } from './transactionService.js';
 
 const { transaction, runTransaction } = vi.hoisted(() => {
   const transaction = { get: vi.fn(), delete: vi.fn(), set: vi.fn(), update: vi.fn() };
@@ -112,4 +114,61 @@ it('updates the receipt split across months without depositing its cash twice', 
   expect(transaction.set).toHaveBeenCalledWith('state',{revision:1,periods:['2026-12','2027-01']});
   expect(transaction.set.mock.calls.filter(([ref])=>ref.id==='general').map(call=>call[1]))
     .toEqual([{walletBalances:{Bank:{increment:-20}}}]);
+});
+
+function settlementFixture(received = 0) {
+  vi.clearAllMocks();
+  const stored = {
+    date: '2026-12-19', type: 'EXPENSE', category: 'Chi hộ', wallet: 'Bank', linkedWallet: 'Cash',
+    amount: 1000000, note: 'Thiết bị', goalId: 'g', goalDelta: -1000000, goalBalanceRevision: 'r',
+  };
+  const original = { ...stored, id: 'advance' };
+  const rows = [original];
+  if (received) rows.push({
+    id: 'receipt', date: '2027-01-02', type: 'INCOME', category: 'Thu nợ/Hoàn ứng', wallet: 'Bank',
+    amount: received, receiptParts: [{ id: original.id, advance: true, amount: received }],
+  });
+  transaction.get.mockImplementation(async ref => ({ data: () => ref.id === original.id ? stored : { revision: 4 } }));
+  return {
+    getDocRef: (collection, id) => ({ collection, id }), getCollectionRef: name => name,
+    transactionHistory: { revision: 4, history: [{ transactions: rows }] }, links: [],
+    item: { transaction: original, remaining: original.amount - received }, category: 'Gia dụng',
+  };
+}
+
+it('reclassifies the original unpaid advance without a second debit', async () => {
+  await settleAdvanceToPersonal(settlementFixture());
+  expect(transaction.update).toHaveBeenCalledExactlyOnceWith(
+    { collection: 'transactions_2026_12', id: 'advance' }, { category: 'Gia dụng' });
+  expect(transaction.set).toHaveBeenCalledExactlyOnceWith(
+    { collection: 'settings', id: 'receiptState' }, { revision: 5, periods: ['2026-12'] });
+});
+
+it('keeps a later receipt attached and splits only the unpaid amount without changing wallets or fund totals', async () => {
+  const input = settlementFixture(700000);
+  await settleAdvanceToPersonal(input);
+  const rows = input.transactionHistory.history[0].transactions;
+  const after = [{ ...rows[0], ...transaction.update.mock.calls[0][1] }, rows[1],
+    { ...transaction.set.mock.calls[1][1], id: 'personal' }];
+  expect(transaction.update).toHaveBeenCalledTimes(1);
+  expect(transaction.set).toHaveBeenCalledTimes(2);
+  expect(after[2]).toMatchObject({ category: 'Gia dụng', amount: 300000, goalDelta: -300000, goalBalanceRevision: 'r' });
+  expect(after[0].goalDelta + after[2].goalDelta).toBe(-1000000);
+  expect(calculateWalletBalances({ transactions: after })).toEqual(calculateWalletBalances({ transactions: rows }));
+  const report = buildPeriodReport({ transactions: after, from: '2026-12-01', to: '2027-01-31' });
+  expect(report.picture).toMatchObject({ income: 0, expense: 300000, matched: 700000, outstandingAdvances: 0, unmatchedReimbursement: 0 });
+});
+
+it('rejects outdated, already paid and non-personal conversions', async () => {
+  const input = settlementFixture(700000);
+  for (const changes of [
+    { category: 'Trả tiền thu hộ' }, { category: 'Chi hộ' },
+    { item: { ...input.item, remaining: 1000000 } },
+    { transactionHistory: { ...input.transactionHistory, revision: 3 } },
+  ]) {
+    await expect(settleAdvanceToPersonal({ ...input, ...changes })).rejects.toMatchObject({ code: 'receipt-conflict' });
+  }
+  await expect(settleAdvanceToPersonal(settlementFixture(1000000))).rejects.toMatchObject({ code: 'receipt-conflict' });
+  expect(transaction.set).not.toHaveBeenCalled();
+  expect(transaction.update).not.toHaveBeenCalled();
 });

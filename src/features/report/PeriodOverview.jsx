@@ -402,6 +402,7 @@ export default function PeriodOverview({
   history,
   reimbursementLinks,
   onMatchReimbursement,
+  advanceActions,
 }) {
   const [filter, setFilter] = useState({
     preset: 'month',
@@ -481,7 +482,7 @@ export default function PeriodOverview({
             <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
           </div>
           <SalaryNotes picture={period.picture} hideAdvances />
-          <FlowDetails picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
+          <FlowDetails advanceActions={advanceActions} picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
 
           {afterStats}
 

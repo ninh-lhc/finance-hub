@@ -42,6 +42,7 @@ import {
 } from './logic/financeCsv.js';
 import {
   saveTransactionToFirestore,
+  settleAdvanceToPersonal,
   deleteTransactionFromFirestore,
 } from './services/finance/transactionService.js';
 import {
@@ -286,6 +287,39 @@ function Ledger({user}) {
       .sort((a,b) => b.transaction.date.localeCompare(a.transaction.date));
   }, [history, refunds, isRefund, showModal, isReceipt, formData.date, todayKey, editingTxId, goals, reimbursementLinks]);
   const receiptPlan = planReceipt(formData, receiptOptions);
+  function openAdvanceReceipt({ transaction, remaining }) {
+    setModalType('TRANSACTION');
+    setEditingTxId(null);
+    setUseLinkedWallet(false);
+    setFormData({
+      type: 'INCOME', category: PERSONAL_REFUND, date: transaction.date > todayKey ? transaction.date : todayKey,
+      wallet: wallets.includes(transaction.wallet) ? transaction.wallet : wallets[0],
+      amount: remaining, receiptExpenseId: transaction.id, note: transaction.note || '',
+    });
+    setShowModal(true);
+  }
+
+  async function settleAdvance(item, category) {
+    if (!history || saveTransactionLock.current || !categories.EXPENSE.includes(category)) return false;
+    saveTransactionLock.current = true;
+    setIsSavingTransaction(true);
+    try {
+      const links = await getDocsFromServer(getCollectionRef('reimbursementLinks'));
+      await settleAdvanceToPersonal({
+        getCollectionRef, getDocRef, transactionHistory, links: links.docs.map(d => d.data()), item, category,
+      });
+      setAnnualRefreshTick(v => v + 1);
+      showToast('Đã chuyển ' + utils.formatVND(item.remaining) + ' sang ' + category + '. Số dư ví giữ nguyên.', 'success');
+      return true;
+    } catch (error) {
+      reportWriteError(error, 'Chưa chuyển được khoản chi hộ. Vui lòng thử lại.');
+      return false;
+    } finally {
+      saveTransactionLock.current = false;
+      setIsSavingTransaction(false);
+    }
+  }
+
   const linkedAdvance = id => id && financeContext?.advances().find(item => item.transaction.id === id && item.received > 0);
   const currentLoans = useMemo(() => history && outstandingFundLoans({
     history, goals, repayments: fundRepayments, through: todayKey,
@@ -1104,15 +1138,7 @@ function Ledger({user}) {
          {activeTab === 'dashboard' && (
             <DashboardView
               advances={financeContext?.advances(selectedYear + '-' + String(selectedMonth + 1).padStart(2, '0') + '-31') || []}
-              onReceive={({ transaction, remaining }) => {
-                setModalType('TRANSACTION');
-                setEditingTxId(null);
-                setUseLinkedWallet(false);
-                setFormData({ type: 'INCOME', category: PERSONAL_REFUND, date: todayKey,
-                  wallet: wallets.includes(transaction.wallet) ? transaction.wallet : wallets[0],
-                  amount: remaining, receiptExpenseId: transaction.id, note: transaction.note || '' });
-                setShowModal(true);
-              }}
+              onReceive={openAdvanceReceipt}
               logic={logic}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
@@ -1200,6 +1226,10 @@ function Ledger({user}) {
 
          {activeTab === 'report' && (
             <ReportView
+              advanceActions={{
+                receive: openAdvanceReceipt, settle: settleAdvance, saving: isSavingTransaction,
+                categories: categories.EXPENSE, current: new Map(financeContext?.advances().map(a => [a.transaction.id, a.remaining])),
+              }}
               context={financeContext}
               report={monthReport}
               transactions={reportRows}

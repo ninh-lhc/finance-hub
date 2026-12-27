@@ -58,3 +58,15 @@ describe('advance report', () => {
     expect(linked.picture.outstandingAdvances).toBe(0);
   });
 });
+
+it('offers settlement only for open advances at the current outstanding amount', () => {
+  const rows = [...transactions.slice(0, 4), advance('Máy hút bụi', '2026-12-19', 951009)];
+  const actions = { current: new Map([['Tiền điện', 782595], ['Máy hút bụi', 951009], ['Hạt giống', 0]]) };
+  const render = () => renderToStaticMarkup(<PeriodOverview ready transactions={rows} selectedYear={2026} selectedMonth={11} advanceActions={actions} />);
+  const html = render();
+  expect(html.match(/Nhận lại tiền/g)).toHaveLength(2);
+  expect(html).toContain('Chuyển thành chi cá nhân');
+  expect(html).toContain('Tất toán phần còn thiếu');
+  actions.current.set('Tiền điện', 0);
+  expect(render()).not.toContain('Tất toán phần còn thiếu');
+});

@@ -108,6 +108,7 @@ export default function ReportView({
   history,
   reimbursementLinks,
   onMatchReimbursement,
+  advanceActions,
   wallets,
   goals = [],
   fundRepayments = [],
@@ -181,6 +182,7 @@ export default function ReportView({
         history={history}
         reimbursementLinks={reimbursementLinks}
         onMatchReimbursement={onMatchReimbursement}
+        advanceActions={advanceActions}
         wallets={wallets}
         selectedYear={selectedYear}
         selectedMonth={selectedMonth}

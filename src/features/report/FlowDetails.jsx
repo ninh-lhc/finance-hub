@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { sortedCategories } from '../../logic/walletCategoryEntities.js';
+import { isSalaryExpense } from '../../logic/salaryPicture.js';
+import { usesCurrentRules } from '../../logic/ledgerPeriod.js';
 import utils from '../../utils/format.js';
 
 function MiniStat({ label, value }) {
@@ -50,7 +54,47 @@ function ReceiptLink({ item, onMatchReimbursement }) {
   );
 }
 
-function AdvanceRow({ item, onOpen, onMatchReimbursement }) {
+function AdvanceActions({ item, actions }) {
+  const [category, setCategory] = useState(null);
+  if (!actions || !item.remaining || !item.id || !usesCurrentRules(item.date)) return null;
+  if (actions.current.get(item.id) !== item.remaining) {
+    return <p className="mt-2 text-xs text-slate-500">Số còn thiếu đã thay đổi. Xem kỳ mới nhất để xử lý.</p>;
+  }
+  const partial = item.remaining < item.amount;
+  const primary = 'rounded-xl bg-[#4318FF] px-3 py-2 text-xs font-bold text-white disabled:opacity-50';
+  const secondary = 'rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:opacity-50';
+  if (category === null) return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" disabled={actions.saving} className={primary} onClick={() => actions.receive(item)}>Nhận lại tiền</button>
+      <button type="button" disabled={actions.saving} className={secondary} onClick={() => setCategory('')}>
+        {partial ? 'Tất toán phần còn thiếu' : 'Chuyển thành chi cá nhân'}
+      </button>
+    </div>
+  );
+  const options = sortedCategories(actions.categories.filter(name => isSalaryExpense({ type: 'EXPENSE', category: name })));
+  return (
+    <div className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
+      <p>Ghi <strong>{utils.formatVND(item.remaining)}</strong> vào chi tiêu cá nhân ngày {utils.formatDisplayDate(item.date)}. Số dư ví giữ nguyên.</p>
+      {partial && <p className="text-xs">Giao dịch gốc sẽ tách thành hai phần. Phần chi hộ {utils.formatVND(item.amount - item.remaining)} vẫn liên kết với phiếu nhận.</p>}
+      <label className="block text-xs font-bold">Danh mục chi cá nhân
+        <select className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm" value={category}
+          disabled={actions.saving} onChange={event => setCategory(event.target.value)}>
+          <option value="">Chọn danh mục</option>
+          {options.map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={actions.saving || !options.includes(category)} className={primary}
+          onClick={async () => { if (await actions.settle(item, category)) setCategory(null); }}>
+          Xác nhận tự chi {utils.formatVND(item.remaining)}
+        </button>
+        <button type="button" disabled={actions.saving} className={secondary} onClick={() => setCategory(null)}>Hủy</button>
+      </div>
+    </div>
+  );
+}
+
+function AdvanceRow({ item, onOpen, onMatchReimbursement, advanceActions }) {
   const received = item.amount - item.remaining;
   const status = item.settled ? 'Tháng đã chốt' : !item.remaining ? 'Đã nhận đủ' : received ? 'Đã nhận một phần' : 'Chưa nhận';
   return (
@@ -66,6 +110,7 @@ function AdvanceRow({ item, onOpen, onMatchReimbursement }) {
         </span>
       </button>
       {!!item.remaining && <p className="text-xs mt-2">Đã nhận {utils.formatVND(received)} · Còn thiếu <strong>{utils.formatVND(item.remaining)}</strong></p>}
+      <AdvanceActions key={item.remaining} item={item} actions={advanceActions} />
       {item.payments.map(({ receipt, amount }, index) => (
         <details key={receipt.id || index} className="mt-2 border-l-2 border-emerald-400 pl-3 text-xs">
           <summary className="cursor-pointer">Nhận lại {utils.formatVND(amount)} · {utils.formatDisplayDate(receipt.date)} · {receipt.wallet}</summary>
@@ -80,7 +125,7 @@ function AdvanceRow({ item, onOpen, onMatchReimbursement }) {
   );
 }
 
-export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursement }) {
+export default function FlowDetails({ picture, flow, advanceActions, onOpen, onMatchReimbursement }) {
   if (!picture || !flow) return null;
   const hasHelped = picture.held || picture.collected || picture.returned || picture.outstandingAdvances || picture.helped > 0 || picture.reimbursement > 0;
   const hasFund = picture.outstandingBorrow > 0 || picture.fundBorrow > 0 || picture.repaid > 0
@@ -116,7 +161,7 @@ export default function FlowDetails({ picture, flow, onOpen, onMatchReimbursemen
         {!!flow.helped.length && <h4 className="mt-4 text-xs font-bold uppercase tracking-wide">Các khoản ứng trong kỳ</h4>}
         <div className="divide-y divide-slate-100">
           {flow.helped.map((item, i) => (
-            <AdvanceRow key={item.id || i} item={item} onOpen={onOpen} onMatchReimbursement={onMatchReimbursement} />
+            <AdvanceRow advanceActions={advanceActions} key={item.id || i} item={item} onOpen={onOpen} onMatchReimbursement={onMatchReimbursement} />
           ))}
         </div>
         {!flow.helped.length && <p className="text-sm text-slate-500">Không phát sinh chi hộ trong kỳ này.</p>}

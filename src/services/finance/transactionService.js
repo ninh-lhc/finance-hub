@@ -1,4 +1,5 @@
-import { requireWritable } from '../../logic/ledgerPeriod.js';
+import { buildFinanceContext, isSalaryExpense, PASS_THROUGH_EXPENSE } from '../../logic/salaryPicture.js';
+import { requireWritable, usesCurrentRules } from '../../logic/ledgerPeriod.js';
 import { checkReceiptRevision, conflict } from '../../logic/receiptGuard.js';
 import { doc, runTransaction, increment, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config.js';
@@ -229,4 +230,45 @@ export async function deleteTransactionFromFirestore({
     applyGoalDeltas(batch, getDocRef, goalRows, [], goals);
   });
   return { kind: transaction.transferId ? 'transfer_pair' : 'single' };
+}
+
+// Reclassify the original debit. Receipts keep pointing to the original ID.
+// Both parts together retain exactly the original wallet and goal movements.
+export async function settleAdvanceToPersonal({
+  getCollectionRef, getDocRef, transactionHistory, links, item, category,
+}) {
+  const original = item.transaction;
+  requireWritable(original.date);
+  if (!category || !isSalaryExpense({ type: 'EXPENSE', category }) ||
+      !original.id || !usesCurrentRules(original.date) || transactionHistory?.revision == null) throw conflict();
+  const rows = transactionHistory.history.flatMap(entry => entry.transactions);
+  const advance = buildFinanceContext(rows, [], links).advances().find(a => a.transaction.id === original.id);
+  if (!advance || advance.remaining !== item.remaining || !Number.isSafeInteger(item.remaining) ||
+      item.remaining <= 0 || advance.transaction.amount !== original.amount) {
+    throw conflict('Khoản chi hộ đã thay đổi hoặc có lần nhận sau kỳ này. Vui lòng kiểm tra lại.');
+  }
+  const period = original.date.slice(0, 7);
+  const collection = 'transactions_' + period.replace('-', '_');
+  const ref = getDocRef(collection, original.id);
+  const personalRef = advance.received ? doc(getCollectionRef(collection)) : null;
+  const guard = { ref: getDocRef('settings', 'receiptState'), revision: transactionHistory.revision };
+  await runTransaction(db, async tx => {
+    const stored = (await tx.get(ref)).data();
+    if (!stored || stored.type !== 'EXPENSE' || stored.category !== PASS_THROUGH_EXPENSE || stored.transferId ||
+        ['date', 'amount', 'wallet', 'linkedWallet', 'note', 'goalId', 'goalDelta'].some(key => stored[key] !== original[key])) throw conflict();
+    await checkReceiptRevision(tx, guard, [period]);
+    if (!personalRef) {
+      tx.update(ref, { category });
+      return;
+    }
+    const delta = Number(stored.goalDelta || 0);
+    if (delta && delta !== -Number(stored.amount)) throw conflict('Cần kiểm tra khoản trừ quỹ trước khi tách chi hộ.');
+    tx.update(ref, { amount: advance.received, goalDelta: delta ? -advance.received : 0 });
+    const personal = {
+      ...stored, category, amount: item.remaining, goalDelta: delta ? -item.remaining : 0,
+      note: [stored.note, 'Phần tự chi'].filter(Boolean).join(' · '),
+    };
+    delete personal.id;
+    tx.set(personalRef, personal);
+  });
 }
