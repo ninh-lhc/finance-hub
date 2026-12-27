@@ -335,7 +335,7 @@ function Ledger({user}) {
   const sixJarPlan = useMemo(() => {
     if (!usesCurrentRules(selectedPeriod) || !sixJars || !history || !transactionsReady) return null;
     const plan = buildJarHistory({
-      settings: sixJars, transactions, history, goals, repayments: fundRepayments,
+      settings: sixJars, transactions, history, goals, context: financeContext, repayments: fundRepayments,
       wallets, walletTotal: coreLogic.globalBal, locked: coreLogic.totalGoalsAmount, balancesAtClose: historical,
       year: selectedYear, month: selectedMonth,
     });
@@ -348,7 +348,7 @@ function Ledger({user}) {
       if (plan.ready) plan.jarDifference = plan.remainingTotal - coreLogic.spendableBal;
     }
     return plan;
-  }, [historical, selectedPeriod, wallets, walletBalances, sixJars, history, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
+  }, [historical, selectedPeriod, wallets, walletBalances, sixJars, history, financeContext, transactionsReady, transactions, goals, fundRepayments, coreLogic.globalBal, coreLogic.totalGoalsAmount, coreLogic.isCurrentMonthView, coreLogic.spendableBal, selectedYear, selectedMonth]);
 
   const monthComparison = useMemo(() => {
     const previous = previousPeriod(selectedYear, selectedMonth);

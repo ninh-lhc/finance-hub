@@ -2,7 +2,7 @@ import { PERSONAL_REFUND, EXTRA_INCOME, refundLedger } from './personalRefunds.j
 import { isSalary } from './salaryPeriods.js';
 import { readGoalBalanceLink } from './goalMovement.js';
 import { getTransactionBalanceImpact } from './transactionBalance.js';
-import { heldAt, REFUND, COLLECTION, REMITTANCE, buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
+import { buildFinanceContext, heldAt, REFUND, COLLECTION, REMITTANCE, buildSalaryPicture, isSalaryExpense, repaymentTotal, PASS_THROUGH_EXPENSE, PASS_THROUGH_INCOME } from './salaryPicture.js';
 
 export const GIVING_AMOUNT = 500_000;
 export const SIX_JARS = [
@@ -136,11 +136,11 @@ function splitBalance(pool) {
 }
 
 // Reverse only recorded movements. A balance edit is not a new income.
-function cashFlow(rows, wallets, goals, refunds) {
+function cashFlow(rows, wallets, goals, refunds, context) {
   const active = wallets && new Set(wallets);
   const funds = new Map((goals || []).filter(g => !active || active.has(g.wallet)).map(g => [g.id, g]));
   const flow = { net: 0, locked: 0, released: 0, deposited: 0, salary: 0, receipts: [], paid: 0, transfers: 0,
-    refunds: 0, initial: 0, advances: 0, recoveries: [], recovered: 0 };
+    refunds: 0, initial: 0, advances: 0, recoveries: [], recovered: 0, pendingReceipts: [], pending: 0 };
   for (const row of rows) {
     const goal = funds.get(row.goalId);
     const delta = goal ? readGoalBalanceLink(row, goal).goalDelta : 0;
@@ -153,16 +153,29 @@ function cashFlow(rows, wallets, goals, refunds) {
     flow.net += value;
     if (row.transferId || ['Chuyển khoản đi', 'Chuyển khoản đến'].includes(row.category)) flow.transfers += value;
     else if (row.category === 'Số dư đầu kỳ' && value > 0) flow.initial += value;
-    else if ((row.category === PERSONAL_REFUND || row.receiptParts?.length) && value > 0) {
+    else if (row.category === PASS_THROUGH_INCOME && value > 0) {
+      const receipt = context?.receipt(row);
+      const part = refunds?.parts.get(row.id);
+      const principal = receipt?.matched || 0;
+      const commission = receipt?.commission || 0;
+      const pending = value - principal - commission - (part?.principal || 0);
+      flow.paid -= part?.discount || 0;
+      flow.refunds += (part?.principal || 0) - (part?.discount || 0);
+      if (principal) {
+        flow.recoveries.push({ ...row, amount: principal });
+        flow.recovered += principal;
+      }
+      if (pending) {
+        flow.pendingReceipts.push({ ...row, amount: pending });
+        flow.pending += pending;
+      }
+      if (commission) flow.receipts.push({ ...row, category: 'Hoa hồng', amount: commission });
+    }
+    else if (row.category === PERSONAL_REFUND && value > 0) {
       const part = refunds?.parts.get(row.id);
       const extra = part?.extra || 0;
-      const recovered = row.receiptParts?.reduce((sum, line) => sum + (line.advance ? line.amount : 0), 0) || 0;
-      if (recovered) {
-        flow.recoveries.push({ ...row, amount: recovered });
-        flow.recovered += recovered;
-      }
       flow.paid -= part?.discount || 0;
-      flow.refunds += value - recovered - extra - (part?.discount || 0);
+      flow.refunds += value - extra - (part?.discount || 0);
       if (extra) flow.receipts.push({ ...row, category: EXTRA_INCOME, amount: extra });
     }
     else if (row.category === REFUND && value > 0) flow.refunds += value;
@@ -171,9 +184,6 @@ function cashFlow(rows, wallets, goals, refunds) {
     else if (isSalary(row) && value > 0) {
       flow.salary += value;
       if (!flow.payday || row.date < flow.payday) flow.payday = row.date;
-    } else if (value > 0 && row.category === PASS_THROUGH_INCOME) {
-      flow.recoveries.push(row);
-      flow.recovered += value;
     } else if (value > 0) flow.receipts.push(row);
     else {
       flow.paid -= value;
@@ -183,14 +193,14 @@ function cashFlow(rows, wallets, goals, refunds) {
   return flow;
 }
 
-export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, refunds = refundLedger(transactions) }) {
+export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, context = buildFinanceContext(transactions, goals), refunds = refundLedger(transactions) }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   const netRows = refunds.project(transactions);
   const childPaid = netRows.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
-  const repaid = buildSalaryPicture({ transactions, goals, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
+  const repaid = buildSalaryPicture({ transactions, goals, context, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
   const actual = jarSpending(netRows, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;
-  const flow = cashFlow(transactions, wallets, goals, refunds);
+  const flow = cashFlow(transactions, wallets, goals, refunds, context);
   const ready = flow.salary > 0;
   const movement = heldAt(transactions);
   const held = Math.max(0, heldBefore + movement);
@@ -218,7 +228,7 @@ export function buildSixJarPlan({ settings, transactions, previousTransactions =
   const jarDifference = ready ? remainingTotal - available : null;
 
   return {
-    remainingTotal, jarDifference, held,
+    remainingTotal, jarDifference, held, personalExpense: spent + childPaid + unassigned,
     flow, ready, pool, walletTotal, locked, childPaid, repaid, available, spent, mappedPrevious, unassigned, transfers,
     previousUnassigned: previous.get('') || 0,
     jars,
@@ -241,7 +251,9 @@ export function buildJarHistory({ history, ...options }) {
   const plan = buildSixJarPlan({
     heldBefore: heldAt(earlier),
     refunds: refundLedger([...earlier, ...options.transactions]),
-    ...options, walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
+    ...options,
+    context: options.context || buildFinanceContext([...earlier, ...options.transactions], options.goals, options.reimbursementLinks),
+    walletTotal: options.walletTotal - later.net, locked: (options.locked || 0) - later.locked,
     previousTransactions: byMonth.get(previous),
   });
   const prior = cashFlow(earlier, options.wallets, options.goals);

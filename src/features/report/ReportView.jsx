@@ -176,7 +176,7 @@ export default function ReportView({
       </div>
 
       <PeriodOverview
-        key={selectedYear}
+        key={selectedYear * 12 + selectedMonth}
         transactions={yearTransactions}
         history={history}
         reimbursementLinks={reimbursementLinks}

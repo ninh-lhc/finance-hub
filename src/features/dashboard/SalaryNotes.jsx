@@ -1,18 +1,20 @@
 import utils from '../../utils/format.js';
 
-export default function SalaryNotes({ picture, showBalance = true, onReport }) {
+export default function SalaryNotes({ picture, showBalance = true, onReport, hideAdvances = false }) {
   if (!picture) return null;
   const rows = [
-    ['Đã chi hộ trong kỳ', picture.helped],
-    ['Đã thu hồi trong kỳ', picture.matched],
+    ...(!hideAdvances ? [
+      ['Chi hộ trong kỳ', picture.helped],
+      ['Đã thu gốc trong kỳ', picture.matched],
+      ['Tiền nhận chưa đối chiếu', picture.unmatchedReimbursement, onReport],
+      [picture.held < 0 ? 'Trả vượt tiền thu hộ' : 'Đang giữ hộ', Math.abs(picture.held || 0)],
+    ] : []),
     ['Hoa hồng', picture.commission],
-    ['Chờ đối chiếu', picture.unmatchedReimbursement, onReport],
-    [picture.held < 0 ? 'Trả vượt tiền thu hộ' : 'Đang giữ hộ', Math.abs(picture.held || 0)],
     ['Đã mượn quỹ', picture.fundBorrow],
     ['Đã trả quỹ', picture.repaid],
     ['Còn nợ quỹ khẩn cấp', picture.outstandingBorrow],
   ];
-  if (!onReport) rows.push(['Chi hộ còn chờ nhận', picture.outstandingAdvances ?? picture.unreimbursed]);
+  if (!onReport && !hideAdvances) rows.push(['Còn phải thu cuối kỳ', picture.outstandingAdvances ?? picture.unreimbursed]);
   const visible = rows.filter(([, amount]) => amount > 0);
   if (!visible.length) return null;
   return (

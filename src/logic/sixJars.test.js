@@ -242,7 +242,7 @@ it('reconciles a late salary, receipts, fund movements and a later month', () =>
 it('separates advances, recoveries and child expenses without changing the wallet total', () => {
   const transactions = [
     { ...salary, date: '2026-11-10' }, childPayment,
-    { ...expense('Chi hộ', 500000), wallet: 'Bank' },
+    { ...expense('Chi hộ', 500000), wallet: 'Bank', date: '2026-11-03' },
     { type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 300000, wallet: 'Cash', date: '2026-11-05' },
     { type: 'INCOME', category: 'Thưởng', amount: 150000, date: '2026-11-15' },
     expense('Ăn uống', 100000), expense('Chưa gán', 50000),
@@ -300,4 +300,20 @@ it('reserves money held for others across months and separates opening balances'
   const transactions = [salary,opening,expense('Trả tiền thu hộ',200000)];
   const plan = buildJarHistory({...input,transactions,history:[{period:'2026-10',transactions:[held]}],walletTotal:10200000});
   expect(plan).toMatchObject({held:300000,spent:0,available:9900000,pool:9900000,flow:{opening:200000,receipts:[],otherPaid:0}});
+});
+
+it('separates pending receipts, principal and commission and explains total personal spending', () => {
+  const transactions = [
+    { ...expense('Chi hộ', 200000), id: 'a', date: '2026-12-01' },
+    { type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 205485, id: 'r', date: '2026-12-02',
+      receiptParts: [{ id: 'a', amount: 200000, advance: true }], refundExtra: 5485 },
+    { type: 'INCOME', category: 'Thu nợ/Hoàn ứng', amount: 902595, id: 'u', date: '2026-12-03' },
+    { ...childPayment, date: '2026-12-04' },
+    { ...expense('Ăn uống', 7913777), date: '2026-12-05' },
+  ];
+  const plan = buildSixJarPlan({ ...input, month: 11, transactions });
+  expect(plan).toMatchObject({
+    spent: 7913777, childPaid: 4000000, personalExpense: 11913777,
+    flow: { recovered: 200000, pending: 902595, receipts: [{ category: 'Hoa hồng', amount: 5485 }] },
+  });
 });

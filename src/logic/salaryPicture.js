@@ -454,7 +454,7 @@ function byRecent(left, right) {
     || right.amount - left.amount;
 }
 
-export function listFlowItems(transactions = [], goals = [], context) {
+export function listFlowItems(transactions = [], goals = [], context, through = '9999-12-31') {
   const helped = [];
   const reimbursements = [];
   const directSpends = [];
@@ -466,6 +466,7 @@ export function listFlowItems(transactions = [], goals = [], context) {
       const receipt = context?.receipt(transaction);
       const unmatched = Boolean(context && (!receipt || receipt.unmatched));
       reimbursements.push(flowEntry(transaction, amount, {
+        matched: receipt?.matched || 0,
         unmatched,
         pending: receipt?.unmatched ?? amount,
         commission: receipt?.commission || 0,
@@ -480,8 +481,29 @@ export function listFlowItems(transactions = [], goals = [], context) {
     if (isFundBorrow(transaction, goals)) directSpends.push(flowEntry(transaction, amount));
   });
   const coverage = coverFundTransfers(transactions, goals);
+  // Keep only receipts from the selected period/wallet under each advance.
+  // The closing balance still includes payments from other wallets.
+  const balances = new Map(context?.advances(through).map(item => [transactionKey(item.transaction), item]));
+  const byExpense = new Map(helped.map(item => [transactionKey(item.transaction), item]));
+  for (const [key, item] of byExpense) {
+    item.payments = [];
+    item.remaining = item.settled ? 0 : balances.get(key)?.remaining ?? item.amount;
+  }
+  const separateReceipts = [];
+  for (const receipt of reimbursements) {
+    let outside = 0;
+    for (const { expense, amount } of receipt.allocations) {
+      const item = byExpense.get(transactionKey(expense));
+      if (item) item.payments.push({ receipt, amount });
+      else outside += amount;
+    }
+    if (receipt.pending || outside || !receipt.allocations.length) {
+      separateReceipts.push({ ...receipt, outside: receipt.allocations.length ? outside : receipt.matched });
+    }
+  }
   const directTotal = directSpends.reduce((sum, item) => sum + item.amount, 0);
   return {
+    separateReceipts: separateReceipts.sort(byRecent),
     helped: helped.sort(byRecent),
     reimbursements: reimbursements.sort(byRecent),
     transfers: coverage.transfers.map((item) => flowEntry(item.transaction, item.amount, { toWallet: item.toWallet })).sort(byRecent),

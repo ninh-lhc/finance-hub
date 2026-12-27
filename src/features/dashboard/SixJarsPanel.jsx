@@ -164,7 +164,10 @@ function BudgetOverview({ plan }) {
           <strong className="mt-1 block text-xl text-[#1B2559]">{money(plan.available)}</strong>
         </span>
         <span>Đã chi trong 6 hũ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
-        <span>Ngân sách cả tháng (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong></span>
+        <span>Ngân sách 6 hũ (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{ready ? money(plan.pool) : 'Chờ nhận lương'}</strong></span>
+        <span>Chi tiêu cá nhân<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.personalExpense)}</strong>
+          <span className="block mt-1">6 hũ + chi cho con {money(plan.childPaid)}{!!plan.unassigned && ' + chưa gán ' + money(plan.unassigned)}</span>
+        </span>
         <span className="ml-auto">Nguồn tiền & đối chiếu</span>
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
@@ -177,7 +180,8 @@ function BudgetOverview({ plan }) {
             return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
           })}
           {!!flow.refunds && line('Tiền hoàn chưa trừ vào chi tháng này', flow.refunds)}
-          {receiptList('Thu nợ / hoàn ứng', flow.recoveries, flow.recovered)}
+          {receiptList('Đã thu gốc trong kỳ', flow.recoveries, flow.recovered)}
+          {receiptList('Tiền nhận chưa đối chiếu', flow.pendingReceipts, flow.pending)}
           {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
           {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}
           {!!flow.collectionGap && line('Chênh lệch thu hộ cần kiểm tra', flow.collectionGap)}
@@ -190,10 +194,10 @@ function BudgetOverview({ plan }) {
           {ready && line('Ngân sách 6 hũ cả tháng', plan.pool)}
           {line('Chi trong 6 hũ', -plan.spent)}
           {ready && line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
-          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + (plan.held ? ' · gồm tiền giữ hộ' : ' · khả dụng'), value)}</div>)}
+          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · sau khóa quỹ', value)}</div>)}
           {!!plan.held && plan.walletParts && line('Trừ tiền giữ hộ', -plan.held)}
           {line('Tiền khả dụng', plan.available)}
-          {!!plan.held && line('Đang giữ hộ', plan.held)}
+          {!!plan.held && !plan.walletParts && line('Đang giữ hộ', plan.held)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
           {!!flow.deposited && <p>Tiền nạp hoặc trả quỹ đã được trừ khỏi số còn dùng được.</p>}

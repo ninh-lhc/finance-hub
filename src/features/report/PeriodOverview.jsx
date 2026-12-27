@@ -404,7 +404,7 @@ export default function PeriodOverview({
   onMatchReimbursement,
 }) {
   const [filter, setFilter] = useState({
-    preset: 'year',
+    preset: 'month',
     from: '',
     to: '',
     wallet: 'ALL',
@@ -448,18 +448,18 @@ export default function PeriodOverview({
             onChange={(event) => setFilter((current) => ({ ...current, preset: event.target.value, from: range.from, to: range.to }))}
             className={fieldClass}
           >
-            <option value="year">Năm nay</option>
-            <option value="month">Tháng {selectedMonth + 1}</option>
+            <option value="year">Cả năm {selectedYear}</option>
+            <option value="month">Tháng {selectedMonth + 1}/{selectedYear}</option>
             <option value="custom">Tùy ngày</option>
           </select>
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Từ ngày
-          <input type="date" min={yearStart} max={yearEnd} value={range.from} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: event.target.value, to: current.to || range.to }))} className={fieldClass} />
+          <input type="date" min={yearStart} max={yearEnd} value={range.from} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: event.target.value, to: range.to }))} className={fieldClass} />
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Đến ngày
-          <input type="date" min={yearStart} max={yearEnd} value={range.to} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: current.from || range.from, to: event.target.value }))} className={fieldClass} />
+          <input type="date" min={yearStart} max={yearEnd} value={range.to} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: range.from, to: event.target.value }))} className={fieldClass} />
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Ví
@@ -475,12 +475,12 @@ export default function PeriodOverview({
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <StatCard label="Tổng thu" value={utils.formatVND(period.income)} detail={`${period.count} giao dịch`} toneClass="tone-income" />
-            <StatCard label="Tổng chi" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
+            <StatCard label="Thu nhập cá nhân" value={utils.formatVND(period.income)} detail={`${period.incomeCount} khoản thu`} toneClass="tone-income" />
+            <StatCard label="Chi tiêu cá nhân" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
             <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={`Tỷ lệ tiết kiệm ${(period.savingsRate * 100).toFixed(1)}%`} toneClass="tone-surplus" />
             <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
           </div>
-          <SalaryNotes picture={period.picture} />
+          <SalaryNotes picture={period.picture} hideAdvances />
           <FlowDetails picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
 
           {afterStats}

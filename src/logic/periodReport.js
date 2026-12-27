@@ -146,7 +146,7 @@ export function buildPeriodReport({
   });
   const monthCount = Math.max(months.length, 1);
   const dayCount = inclusiveDayCount(range.from, range.to);
-  const flow = listFlowItems(period, goals, context);
+  const flow = listFlowItems(period, goals, context, range.to);
   const personalExpenses = period.filter((transaction) => isSalaryExpense(transaction, goals));
   const personalIncome = period.map(row => personalIncomeEntry(row, context)).filter(Boolean);
   const expenseCategories = shareRows(
@@ -194,6 +194,7 @@ export function buildPeriodReport({
     income: summary.income,
     expense: summary.expense,
     surplus: summary.surplus,
+    incomeCount: incomeRows.length,
     count: period.filter((transaction) => isCountedIncome(transaction) || isCountedExpense(transaction)).length,
     dayCount,
     monthCount,
