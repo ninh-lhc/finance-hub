@@ -1,3 +1,4 @@
+import BudgetOverview from './BudgetOverview.jsx';
 import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import { useId, useState } from 'react';
 import { Settings2, ChevronDown, House, HeartPulse, Monitor, ShoppingBag, Sparkles, Gift } from 'lucide-react';
@@ -135,81 +136,6 @@ function JarAdjustments({ plan }) {
         );
       })}
     </section>
-  );
-}
-
-function BudgetOverview({ plan, showBalance }) {
-  const { flow, salaryPlan } = plan;
-  const money = utils.formatVND;
-  const salaryLine = (label, value) => line(label, value, showBalance);
-  const line = (label, value, visible = true) => (
-    <div className="flex justify-between gap-4"><span>{label}</span><strong>{visible ? money(value) : '••••'}</strong></div>
-  );
-  const groups = flow.payday ? [
-    ['Nhận thêm trước lương', row => row.date < flow.payday],
-    ['Nhận thêm cùng ngày lương', row => row.date === flow.payday],
-    ['Nhận thêm sau lương', row => row.date > flow.payday],
-  ] : [['Thu khác trong tháng', () => true]];
-  const receiptList = (label, rows, amount) => rows.length > 0 && (
-    <details key={label}>
-      <summary className="cursor-pointer">{line(label, amount)}</summary>
-      {rows.map((row, i) => <div className="pl-3 py-1" key={row.id || i}>
-        {line([row.date, row.category, row.note, row.wallet].filter(Boolean).join(' · '), Number(row.amount))}
-      </div>)}
-    </details>
-  );
-  return (
-    <details className="border-y border-slate-100 text-xs text-slate-600 tabular-nums">
-      <summary className="six-jar-toggle flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
-        <span className="w-full sm:w-auto">{plan.walletParts ? 'Còn dùng được trong các ví' : 'Khả dụng cuối tháng'}
-          <strong className="mt-1 block text-xl text-[#1B2559]">{money(plan.available)}</strong>
-        </span>
-        <span>Đã chi trong 6 hũ<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.spent)}</strong></span>
-        <span>Ngân sách 6 hũ (gồm phần đã chi)<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.pool)}</strong></span>
-        <span>Chi tiêu cá nhân<strong className="mt-1 block text-sm text-[#1B2559]">{money(plan.personalExpense)}</strong>
-          <span className="block mt-1">6 hũ + chi cho con {money(plan.childPaid)}{!!plan.unassigned && ' + chưa gán ' + money(plan.unassigned)}</span>
-        </span>
-        <span className="ml-auto">Nguồn tiền & đối chiếu</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
-      <div className="grid gap-6 pb-4 leading-relaxed md:grid-cols-2">
-        <div className="space-y-2">
-          {line('Dư đầu kỳ (ước tính)', flow.opening)}
-          {salaryLine('Lương thực nhận', flow.salary)}
-          {!!salaryPlan?.deferred && salaryLine('Giữ cho kỳ lương sau', -salaryPlan.deferred)}
-          {!!salaryPlan?.released && salaryLine('Mở khóa lương đã nhận trước', salaryPlan.released)}
-          {groups.map(([label, test]) => {
-            const rows = flow.receipts.filter(test);
-            return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
-          })}
-          {!!flow.refunds && line('Tiền hoàn chưa trừ vào chi tháng này', flow.refunds)}
-          {receiptList('Đã thu gốc trong kỳ', flow.recoveries, flow.recovered)}
-          {receiptList('Tiền nhận chưa đối chiếu', flow.pendingReceipts, flow.pending)}
-          {!!flow.released && line('Rút hoặc mượn từ quỹ', flow.released)}
-          {!!flow.deposited && line('Nạp hoặc trả quỹ', -flow.deposited)}
-          {!!flow.collectionGap && line('Chênh lệch thu hộ cần kiểm tra', flow.collectionGap)}
-          {!!flow.transfers && line('Chuyển ví chênh lệch', flow.transfers)}
-          {!!plan.childPaid && line('Chi cho con', -plan.childPaid)}
-          {!!flow.advances && line('Chi hộ', -flow.advances)}
-          {!!flow.otherPaid && line('Khoản khác ngoài 6 hũ', -flow.otherPaid)}
-        </div>
-        <div className="space-y-2">
-          {line('Ngân sách 6 hũ cả tháng', plan.pool)}
-          {line('Chi trong 6 hũ', -plan.spent)}
-          {line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
-          {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · sau khóa quỹ', value)}</div>)}
-          {!!plan.held && plan.walletParts && line('Trừ tiền giữ hộ', -plan.held)}
-          {!!salaryPlan?.reserved && plan.walletParts && salaryLine('Trừ lương giữ cho kỳ sau', -salaryPlan.reserved)}
-          {line('Tiền khả dụng', plan.available)}
-          {!!salaryPlan?.reserved && !plan.walletParts && salaryLine('Lương giữ cho kỳ sau', salaryPlan.reserved)}
-          {!!plan.held && !plan.walletParts && line('Đang giữ hộ', plan.held)}
-          {line('Tiền khóa trong quỹ', plan.locked)}
-          {line('Tổng số dư ví', plan.walletTotal)}
-          {!!flow.deposited && <p>Tiền nạp hoặc trả quỹ đã được trừ khỏi số còn dùng được.</p>}
-          <p>Số dư đầu tháng được tính ngược từ số dư ví và các giao dịch đã ghi.</p>
-        </div>
-      </div>
-    </details>
   );
 }
 
@@ -390,7 +316,6 @@ export default function SixJarsPanel({ showBalance = true, settings, categories:
       {!editing && settings && plan && (
         <>
           <BudgetOverview plan={plan} showBalance={showBalance} />
-          {!!plan.jarDifference && <p role="alert" className="text-sm expense-ink">Tổng còn lại trong 6 hũ lệch tiền khả dụng {utils.formatVND(Math.abs(plan.jarDifference))}.</p>}
           <p className="text-xs text-slate-600">Dư đầu tháng được chia ngay. Dành tối đa 500.000 đ cho Hiếu hỉ, phần còn lại chia theo tỷ lệ.</p>
           {plan.pool < GIVING_AMOUNT && <p role="status" className="text-sm expense-ink">Tháng này chỉ đủ dành {utils.formatVND(plan.pool)} cho Hiếu hỉ.</p>}
           {!!plan.difference && <p role="alert" className="text-sm expense-ink">Số dư ví lệch lịch sử giao dịch {utils.formatVND(plan.difference)}. Kiểm tra số dư ban đầu hoặc giao dịch còn thiếu.</p>}
