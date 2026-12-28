@@ -12,6 +12,27 @@ import {
 } from '../../logic/transactionBalance.js';
 import { netGoalDeltas, readGoalBalanceLink } from '../../logic/goalMovement.js';
 
+// Compare the persisted fields, including nested receipt parts and salary allocations.
+// Id and display-only properties are added by the UI, not by Firestore.
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+function requireCurrentTransaction(original, stored) {
+  const keys = new Set([...Object.keys(stored), ...Object.keys(original || {})]);
+  for (const key of keys) {
+    if (key === 'id' || key === 'sourceReceipt') continue;
+    if (!sameValue(original?.[key], stored[key])) {
+      throw conflict('Giao dịch đã thay đổi. Hãy mở lại giao dịch để xem dữ liệu mới nhất.');
+    }
+  }
+}
+
 // Publish the affected months in the same atomic write as the wallet changes.
 async function markHistoryChange(tx, getDocRef, guard, rows) {
   const periods = [...new Set(rows.map(row => row.date?.slice(0,7)).filter(Boolean))];
@@ -139,7 +160,8 @@ export async function saveTransactionToFirestore({
   const createdAt = new Date().toISOString();
   await runTransaction(db, async (transaction) => {
     const previous = originalRef ? (await transaction.get(originalRef)).data() : null;
-    if (originalRef && !previous) throw new Error('Transaction was moved or deleted');
+    if (originalRef && !previous) throw conflict('Giao dịch đã được chuyển hoặc xóa. Hãy mở lại danh sách.');
+    if (originalRef) requireCurrentTransaction(originalTransaction, previous);
     const goals = await readLinkedGoals(transaction, getDocRef, previous ? [previous, payload] : [payload]);
     const next = stampGoalRevision({ ...previous, ...payload, createdAt: previous?.createdAt || createdAt }, goals);
     if (next.goalId && previous?.goalId === next.goalId) {

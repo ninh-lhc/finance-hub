@@ -70,3 +70,10 @@ it('offers settlement only for open advances at the current outstanding amount',
   actions.current.set('Tiền điện', 0);
   expect(render()).not.toContain('Tất toán phần còn thiếu');
 });
+
+it('shows no income instead of a zero saving rate when only spending occurs', () => {
+  const rows = [{...advance('a','2026-12-02',50000),category:'Ăn uống'}];
+  const html = renderToStaticMarkup(<PeriodOverview ready transactions={rows} selectedYear={2026} selectedMonth={11} />);
+  expect(html).toContain('Không có thu nhập trong kỳ');
+  expect(html).not.toContain('Tỷ lệ tiết kiệm 0');
+});

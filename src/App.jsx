@@ -175,6 +175,7 @@ function Ledger({user}) {
   });
   const {
     annualTransactions,
+    chartBoundaryTransactions,
     previousBoundaryTransactions,
     previousYearTransactions,
     samePeriodTransactions,
@@ -352,6 +353,7 @@ function Ledger({user}) {
         transactions: reportRows,
         annualTransactions: reportYear,
         salaryHistory: history?.flatMap(entry => entry.transactions),
+        chartBoundaryTransactions: refunds.project(chartBoundaryTransactions),
         boundaryTransactions: reportBoundary,
         walletBalances: closing?.walletBalances || walletBalances,
         selectedMonth,
@@ -364,7 +366,7 @@ function Ledger({user}) {
         outstandingBorrow,
         context: financeContext,
       }),
-    [history, closing, reportRows, reportYear, reportBoundary, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
+    [history, closing, reportRows, reportYear, reportBoundary, refunds, chartBoundaryTransactions, walletBalances, selectedMonth, selectedYear, wallets, categories, annualSelectedMonth, goals, fundRepayments, outstandingBorrow, financeContext],
   );
   const sixJarPlan = useMemo(() => {
     if (!usesCurrentRules(selectedPeriod) || !sixJars || !history || !transactionsReady) return null;
@@ -1175,8 +1177,9 @@ function Ledger({user}) {
               childCategory={sixJars?.childCategory}
               monthComparison={monthComparison}
               comparisonReady={comparisonReady}
-              sixJarsPanel={user && usesCurrentRules(selectedPeriod) ? (
+              sixJarsPanel={user && usesCurrentRules(selectedPeriod) ? showBalance => (
                 <SixJarsPanel
+                  showBalance={showBalance}
                   key={user.uid}
                   settings={sixJars}
                   categories={categories.EXPENSE}

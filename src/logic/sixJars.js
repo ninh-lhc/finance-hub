@@ -48,7 +48,7 @@ export function normalizeCategory(value) {
 const childAlias = /^(tien (cho )?con|chi phi (cho )?con|nuoi con|chu cap (cho )?con|cho con|con cai)$/;
 
 export function isChildCategory(name, configured) {
-  const key = normalizeCategory(name);
+  const key = normalizeCategory(name || '');
   return key === 'chi cho con' || childAlias.test(key) || (!!configured && key === normalizeCategory(configured));
 }
 
@@ -77,8 +77,8 @@ const ideaJars = new Map(DEFAULT_JAR_SETTINGS.categoryJars.map(([name, id]) => [
 
 export function matchJar(category, childCategory) {
   const key = normalizeCategory(category);
-  if (key === normalizeCategory(childCategory || '') ||
-    /^(chi ho|thu ho|tra tien thu ho|cho vay|tra no|dau tu|tiet kiem|quy du phong|quy khan cap|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?|con cai|chi cho con)$/.test(key)) return null;
+  if (!key || isChildCategory(category, childCategory) ||
+    /^(chi ho|thu ho|tra tien thu ho|cho vay|tra no|dau tu|tiet kiem|quy du phong|quy khan cap|chuyen khoan di|chuyen khoan den|hoan quy( khan cap)?|tra quy( khan cap)?)$/.test(key)) return null;
   return ideaJars.get(key) || categoryRules.find(([, pattern]) => pattern.test(key))?.[0] || 'needs';
 }
 
@@ -99,7 +99,7 @@ export function suggestJarSettings(categories) {
 function jarSpending(transactions, goals, assignments, childCategory) {
   const totals = new Map();
   for (const row of transactions) {
-    if (row.category === childCategory || !isSalaryExpense(row, goals)) continue;
+    if (isChildCategory(row.category, childCategory) || !isSalaryExpense(row, goals)) continue;
     const amount = Math.max(0, Number(row.amount || 0));
     const jar = assignments.get(row.category) || '';
     totals.set(jar, (totals.get(jar) || 0) + amount);
@@ -203,7 +203,7 @@ function cashFlow(rows, wallets, goals, refunds, context) {
 export function buildSixJarPlan({ settings, transactions, previousTransactions = [], goals, repayments, year, month, wallets, walletTotal, heldBefore = 0, locked = 0, salaryPlan = salaryBudget(transactions, periodKey(year, month)), context = buildFinanceContext(transactions, goals), refunds = refundLedger(transactions) }) {
   const assignments = new Map(settings.categoryJars.filter(([, jar]) => SIX_JARS.some(({ id }) => id === jar)));
   const netRows = refunds.project(transactions);
-  const childPaid = netRows.reduce((sum, row) => isSalaryExpense(row) && row.category === settings.childCategory ? sum + Number(row.amount || 0) : sum, 0);
+  const childPaid = netRows.reduce((sum, row) => isSalaryExpense(row, goals) && isChildCategory(row.category, settings.childCategory) ? sum + Number(row.amount || 0) : sum, 0);
   const repaid = buildSalaryPicture({ transactions, goals, context, repaid: repaymentTotal(repayments, { year, month }) }).repaid;
   const actual = jarSpending(netRows, goals, assignments, settings.childCategory);
   const unassigned = actual.get('') || 0;

@@ -11,15 +11,17 @@ export default function useAnnualTransactions({
   const [extra,setExtra] = useState(null);
   const year = useMemo(() => months(selectedYear), [selectedYear]);
   const previous = useMemo(() => months(selectedYear-1), [selectedYear]);
+  const chartBoundary = useMemo(() => activeTab === 'dashboard'
+    ? previous.slice(7 + selectedMonth) : [], [previous, selectedMonth, activeTab]);
   const loaded = useMemo(() => new Map(history?.map(m => [m.period,m.transactions])), [history]);
   const missing = useMemo(() => {
     if (!history) return '';
-    const required = new Set(year);
+    const required = new Set([...year, ...chartBoundary]);
     if (selectedMonth === 0) required.add(previous[11]);
     if (activeTab === 'annual') previous.forEach(key => required.add(key));
     if (activeTab === 'report') required.add(previous[selectedMonth]);
     return [...required].filter(key => !loaded.has(key)).join(',');
-  }, [history, year, previous, selectedMonth, activeTab, loaded]);
+  }, [history, year, previous, selectedMonth, activeTab, loaded, chartBoundary]);
   useEffect(() => {
     if (!user || !missing) return;
     let active = true;
@@ -38,6 +40,7 @@ export default function useAnnualTransactions({
     const ready = Boolean(history && (!missing || supplement));
     return {
       annualTransactions:year.flatMap(get),
+      chartBoundaryTransactions:chartBoundary.flatMap(get),
       previousBoundaryTransactions:selectedMonth === 0 ? get(previous[11]) : [],
       previousYearTransactions:activeTab === 'annual' ? previous.flatMap(get) : [],
       samePeriodTransactions:activeTab === 'report' ? get(previous[selectedMonth]) : [],
@@ -46,5 +49,5 @@ export default function useAnnualTransactions({
       previousYearReady:ready && activeTab === 'annual',
       samePeriodReady:ready && activeTab === 'report',
     };
-  }, [extra,getCollectionRef,missing,annualRefreshTick,loaded,history,year,previous,selectedMonth,activeTab]);
+  }, [extra,getCollectionRef,missing,annualRefreshTick,loaded,history,year,previous,selectedMonth,activeTab,chartBoundary]);
 }

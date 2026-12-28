@@ -78,7 +78,7 @@ describe('buildPeriodReport', () => {
     expect(report.monthly).toHaveLength(2);
     expect(report.income).toBe(0);
     expect(report.expense).toBe(0);
-    expect(report.savingsRate).toBe(0);
+    expect(report.savingsRate).toBeNull();
   });
 
   it('uses the same historical funding and repayment filters for totals, charts and details', () => {

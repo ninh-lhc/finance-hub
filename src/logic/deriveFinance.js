@@ -84,6 +84,7 @@ export const deriveFinanceLogic = ({
   transactions,
   annualTransactions,
   boundaryTransactions = [],
+  chartBoundaryTransactions = boundaryTransactions,
   salaryHistory,
   walletBalances,
   selectedMonth,
@@ -196,6 +197,16 @@ export const deriveFinanceLogic = ({
       if (!unallocated && !unassignedSalary) break;
     }
   }
+  // Cover negative balances and underfunded locks after earmarking other reserves.
+  let deficit = fullWalletList.reduce((sum, w) => sum + Math.max(0, w.locked - w.value), 0);
+  if (deficit > 0) {
+    for (const wallet of [...fullWalletList].sort((a, b) => b.spendable - a.spendable)) {
+      wallet.cover = Math.min(deficit, wallet.spendable);
+      wallet.spendable -= wallet.cover;
+      deficit -= wallet.cover;
+      if (!deficit) break;
+    }
+  }
   const walletChart = fullWalletList.filter(d => d.value > 0);
   const positiveTotal = walletChart.reduce((sum, wallet) => sum + wallet.value, 0);
   const negativeWallets = fullWalletList.filter(wallet => wallet.value < 0);
@@ -287,19 +298,19 @@ export const deriveFinanceLogic = ({
   const maxWeeklyExpense = Math.max(...weeklyExpenses.map(d => d.total), 1);
   const topWallet = walletChart.length > 0 ? walletChart.reduce((prev, curr) => (prev.value > curr.value) ? prev : curr) : { name: 'Chưa có ví', value: 0 };
 
-  const yearSummary = Array.from({ length: 12 }, (_, i) => {
-      const mTrans = annualTransactions.filter(t => {
-          if (!t.date) return false;
-          const [y, m] = t.date.split('-');
-          return parseInt(m) - 1 === i && parseInt(y) === selectedYear;
-      });
-      const picture = buildSalaryPicture({
-        transactions: mTrans,
-        goals,
-        repaid: repaymentTotal(fundRepayments, { year: selectedYear, month: i }),
-        context,
-      });
-      return { month: i, income: picture.income, expense: picture.expense, surplus: picture.surplus };
+  function summarizeMonth(rows, year, month) {
+    const picture = buildSalaryPicture({
+      transactions: filterByYearMonth(rows, year, month),
+      goals, context,
+      through: year + '-' + String(month + 1).padStart(2, '0') + '-31',
+      repaid: repaymentTotal(fundRepayments, { year, month }),
+    });
+    return { year, month, income: picture.income, expense: picture.expense, surplus: picture.surplus };
+  }
+  const yearSummary = Array.from({ length: 12 }, (_, i) => summarizeMonth(annualTransactions, selectedYear, i));
+  const recentMonths = Array.from({ length: 6 }, (_, i) => {
+    const month = selectedMonth - 5 + i;
+    return month < 0 ? summarizeMonth(chartBoundaryTransactions, selectedYear - 1, month + 12) : yearSummary[month];
   });
 
   const yearlyTotalExpense = yearSummary.reduce((s, m) => s + m.expense, 0);
@@ -350,7 +361,7 @@ export const deriveFinanceLogic = ({
   const spendableBal = globalBal - totalGoalsAmount - held - salaryPlan.reserved;
 
   return {
-    monthData, yearSummary, income, expense, globalBal, expenseChart, walletChart, positiveTotal, negativeWallets, fullWalletList, priorityGoal,
+    monthData, yearSummary, recentMonths, income, expense, globalBal, expenseChart, walletChart, positiveTotal, negativeWallets, fullWalletList, priorityGoal,
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
     totalGoalsAmount, held, salaryPlan, redistributed, spendableBal, isCurrentMonthView,
     salaryPicture,

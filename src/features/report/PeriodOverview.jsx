@@ -440,6 +440,8 @@ export default function PeriodOverview({
     reimbursementLinks,
   });
 
+  const savingsText = period.savingsRate == null ? 'Không có thu nhập trong kỳ'
+    : 'Tỷ lệ tiết kiệm ' + (period.savingsRate * 100).toFixed(1).replace('.', ',') + '%';
   const fieldClass = 'h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500';
 
   return (
@@ -484,14 +486,14 @@ export default function PeriodOverview({
               <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-100 bg-white p-4 text-sm text-slate-600 sm:grid-cols-3">
                 <span>{period.incomeCount} khoản thu</span>
                 <span>Chi trung bình {utils.formatVND(period.averagePerDay)} / ngày</span>
-                <span>Tỷ lệ tiết kiệm {(period.savingsRate * 100).toFixed(1)}%</span>
+                <span>{savingsText}</span>
               </div>
             </>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               <StatCard label="Thu nhập cá nhân" value={utils.formatVND(period.income)} detail={`${period.incomeCount} khoản thu`} toneClass="tone-income" />
               <StatCard label="Chi tiêu cá nhân" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
-              <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={`Tỷ lệ tiết kiệm ${(period.savingsRate * 100).toFixed(1)}%`} toneClass="tone-surplus" />
+              <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={savingsText} toneClass="tone-surplus" />
               <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
             </div>
           )}

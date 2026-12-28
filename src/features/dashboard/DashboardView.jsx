@@ -1,3 +1,4 @@
+import { isSalary } from '../../logic/salaryPeriods.js';
 import { cashFlowAdvisor } from '../../logic/deriveFinance.js';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,7 +15,7 @@ import { compactVnd, shownMoney } from './summaryMoney.js';
 const INCOME_COLOR = '#16A34A';
 const EXPENSE_COLOR = '#DC2626';
 
-function SalaryReserveCard({ item, available, onAdjust }) {
+function SalaryReserveCard({ item, available, onAdjust, showBalance }) {
   const [direction, setDirection] = useState(0);
   const [amount, setAmount] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -22,11 +23,11 @@ function SalaryReserveCard({ item, available, onAdjust }) {
   const canHold = Math.max(0, Math.min(used, available));
   const max = direction === 1 ? held : canHold;
   const action = 'rounded-xl px-3 py-2 text-xs font-bold bg-[#F4F7FE] text-[#4318FF] disabled:opacity-50';
-  const money = utils.formatVND;
+  const money = value => shownMoney(showBalance, value);
   return (
     <section className="rounded-2xl border border-slate-100 bg-white p-5 text-sm text-[#1B2559]">
       <h3 className="font-bold">Lương nhận trước · Kỳ {due.split('-').reverse().join('/')}</h3>
-      <p className="mt-1 text-xs text-slate-500">{row.wallet} · Nhận {money(row.amount)} ngày {utils.formatDisplayDate(row.date)}</p>
+      {showBalance && <p className="mt-1 text-xs text-slate-500">{row.wallet} · Nhận {money(row.amount)} ngày {utils.formatDisplayDate(row.date)}</p>}
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
         <span>Đã phân bổ trước <strong>{money(used)}</strong></span>
         <span>Giữ đến 01/{due.split('-').reverse().join('/')} <strong>{money(held)}</strong></span>
@@ -54,7 +55,7 @@ function SalaryReserveCard({ item, available, onAdjust }) {
   );
 }
 
-function WalletAvailability({ wallet }) {
+function WalletAvailability({ wallet, showBalance }) {
   if (!wallet) return null;
   const percent = wallet.value > 0 ? Math.min(100, wallet.spendable / wallet.value * 100) : 0;
   return (
@@ -63,8 +64,9 @@ function WalletAvailability({ wallet }) {
         <span className={wallet.spendable > 0 ? 'font-bold text-[#157A45]' : 'font-bold text-slate-500'}>
           Có thể chi {utils.formatVND(wallet.spendable)}
         </span>
+        {wallet.cover > 0 && <span className="text-slate-500">Dành bù thiếu ở ví khác {utils.formatVND(wallet.cover)}</span>}
         {wallet.held > 0 && <span className="text-slate-500">Giữ hộ {utils.formatVND(wallet.held)}</span>}
-        {wallet.deferred > 0 && <span className="text-slate-500">Lương kỳ sau {utils.formatVND(wallet.deferred)}</span>}
+        {wallet.deferred > 0 && <span className="text-slate-500">Lương kỳ sau {shownMoney(showBalance, wallet.deferred)}</span>}
         {wallet.locked > 0 && <span className="text-slate-500">Khóa quỹ {utils.formatVND(wallet.locked)}</span>}
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-600" aria-hidden="true">
@@ -187,6 +189,7 @@ function SixMonthChart({ months, ready }) {
   return (
     <div className="bg-white rounded-[24px] sm:rounded-[32px] p-5 sm:p-6 shadow-sm border border-gray-100 min-w-0 h-full flex flex-col">
       <h4 className="text-xs font-black text-[#1B2559] uppercase tracking-widest shrink-0">Thu chi 6 tháng gần nhất</h4>
+      {months.length === 6 && <p className="text-xs text-slate-500">{months[0].label}/{months[0].year} – {months[5].label}/{months[5].year}</p>}
       {!ready ? (
         <p className="text-sm text-gray-400 py-12 text-center">Đang tổng hợp các tháng...</p>
       ) : (
@@ -230,7 +233,7 @@ function SixMonthChart({ months, ready }) {
               className="absolute z-20 pointer-events-none rounded-lg bg-white border border-slate-200 shadow-lg px-3 py-2 min-w-[140px]"
               style={{ left: `${tipX}%`, top: '12%', transform: tipX > 62 ? 'translate(calc(-100% - 8px), 0)' : 'translate(8px, 0)' }}
             >
-              <p className="text-xs font-semibold text-slate-800">{activeMonth.label}</p>
+              <p className="text-xs font-semibold text-slate-800">{activeMonth.label}/{activeMonth.year}</p>
               <p className="text-[12px] mt-1" style={{ color: INCOME_COLOR }}>Thu: {utils.formatVND(activeMonth.income)}</p>
               <p className="expense-ink text-[12px]" style={{ color: EXPENSE_COLOR }}>Chi: {utils.formatVND(activeMonth.expense)}</p>
             </div>
@@ -259,7 +262,7 @@ function sortByAmount(items) {
   return [...(items || [])].sort((left, right) => Number(right.amount || 0) - Number(left.amount || 0));
 }
 
-function WeekPanel({ logic, selectedMonth, activeDay, setActiveDay, onEdit }) {
+function WeekPanel({ showBalance, logic, selectedMonth, activeDay, setActiveDay, onEdit }) {
   const [openListKey, setOpenListKey] = useState(null);
   const days = logic.weeklyExpenses || [];
   const insight = logic.weekInsight || { previousTotal: null, topCategories: [], peakLabel: '', peakTotal: 0 };
@@ -339,10 +342,10 @@ function WeekPanel({ logic, selectedMonth, activeDay, setActiveDay, onEdit }) {
                       {showHeading && <p className="pt-2 text-[10px] font-bold uppercase tracking-widest text-gray-400">{income ? 'Thu' : 'Chi'}</p>}
                       <button type="button" onClick={() => onEdit(item)} className="w-full flex items-center justify-between gap-3 text-left bg-transparent border-0 min-h-11 px-2 -mx-2 rounded-xl hover:bg-white/10">
                         <span className="min-w-0">
-                          <span className="block text-sm text-white truncate">{item.note || item.category}</span>
+                          <span className="block text-sm text-white truncate">{!showBalance && isSalary(item) ? item.category : item.note || item.category}</span>
                           <span className="block text-[11px] text-gray-400 truncate">{item.linkedWallet || item.wallet}</span>
                         </span>
-                        <span className={`text-sm tabular-nums shrink-0 ${income ? 'text-[#05CD99]' : 'text-[#FF938A]'}`}>{income ? '+' : '-'}{utils.formatVND(item.amount)}</span>
+                        <span className={`text-sm tabular-nums shrink-0 ${income ? 'text-[#05CD99]' : 'text-[#FF938A]'}`}>{income ? '+' : '-'}{shownMoney(showBalance || !isSalary(item), item.amount)}</span>
                       </button>
                     </div>
                   );
@@ -403,8 +406,7 @@ export default function DashboardView(props) {
     cancelEdit();
   };
 
-  const monthBars = (logic.yearSummary || [])
-    .slice(Math.max(0, selectedMonth - 5), selectedMonth + 1)
+  const monthBars = (logic.recentMonths || [])
     .map((month) => ({ ...month, label: `T${month.month + 1}` }));
   const expenseSlices = topExpenseSlices(logic.expenseChart);
   const { budget, expense: flexibleExpense, topExpense, spendRate, safeCap, overCap } =
@@ -493,10 +495,10 @@ export default function DashboardView(props) {
       )}
 
       {logic.closingReady !== false && logic.salaryPlan?.items.map(item => (
-        <SalaryReserveCard key={item.row.id + period + item.held} item={item} available={logic.spendableBal}
-          onAdjust={logic.isCurrentMonthView ? onAdjustSalary : null} />
+        <SalaryReserveCard key={item.row.id + period + item.held + showBalance} showBalance={showBalance} item={item} available={logic.spendableBal}
+          onAdjust={showBalance && logic.isCurrentMonthView ? onAdjustSalary : null} />
       ))}
-      {sixJarsPanel}
+      {typeof sixJarsPanel === 'function' ? sixJarsPanel(showBalance) : sixJarsPanel}
 
       <div className={goalDone ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
         <div className={goalDone ? 'min-w-0' : 'min-w-0 h-full'}>
@@ -616,6 +618,7 @@ export default function DashboardView(props) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <WeekPanel
+          showBalance={showBalance}
           logic={logic}
           selectedMonth={selectedMonth}
           activeDay={activeDay}
@@ -644,8 +647,8 @@ export default function DashboardView(props) {
                   {logic.monthData.filter((item) => item.category === selectedExpenseCategory).map((item) => (
                     <button key={item.id} type="button" onClick={() => handleEditTransaction(item)} className="w-full text-left border border-gray-50 rounded-xl bg-[#F8F9FA] p-3">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="text-[10px] font-black text-[#1B2559] uppercase truncate">{item.note || item.category}</p>
-                        <span className="text-[11px] font-black text-[#EE5D50] shrink-0">-{utils.formatVND(item.amount)}</span>
+                        <p className="text-[10px] font-black text-[#1B2559] uppercase truncate">{!showBalance && isSalary(item) ? item.category : item.note || item.category}</p>
+                        <span className="text-[11px] font-black text-[#EE5D50] shrink-0">-{shownMoney(showBalance || !isSalary(item), item.amount)}</span>
                       </div>
                       <p className="text-[8px] font-bold text-gray-400 mt-1 uppercase italic">{utils.formatDisplayDate(item.date)} - {item.linkedWallet || item.wallet}</p>
                     </button>
@@ -681,15 +684,15 @@ export default function DashboardView(props) {
                 <button type="button" onClick={() => setSelectedWalletDetail(null)} className="min-h-11 text-[10px] font-black text-[#05CD99] uppercase tracking-widest flex items-center gap-1 mb-4 hover:opacity-70">
                   <ChevronLeft size={14} /> QUAY LẠI ({selectedWalletDetail})
                 </button>
-                <WalletAvailability wallet={logic.fullWalletList.find(w => w.name === selectedWalletDetail)} />
+                <WalletAvailability showBalance={showBalance} wallet={logic.fullWalletList.find(w => w.name === selectedWalletDetail)} />
                 <div className="mt-3 flex-1 overflow-y-auto pr-1 custom-scrollbar space-y-2">
                   {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').map((item) => (
                     <div key={item.id} className="border border-gray-50 rounded-xl bg-[#F8F9FA] p-3 flex justify-between items-center">
                       <div className="truncate pr-2">
-                        <p className="text-[10px] font-black text-[#1B2559] uppercase truncate">{item.note || item.category}</p>
+                        <p className="text-[10px] font-black text-[#1B2559] uppercase truncate">{!showBalance && isSalary(item) ? item.category : item.note || item.category}</p>
                         <p className="text-[8px] font-bold text-gray-400">{utils.formatDisplayDate(item.date)}</p>
                       </div>
-                      <span className="text-[10px] font-black text-[#05CD99]">+{utils.formatVND(item.amount)}</span>
+                      <span className="text-[10px] font-black text-[#05CD99]">+{shownMoney(showBalance || !isSalary(item), item.amount)}</span>
                     </div>
                   ))}
                   {(logic.grossRows || logic.monthData).filter((item) => item.wallet === selectedWalletDetail && item.type === 'INCOME').length === 0 && (
@@ -707,7 +710,7 @@ export default function DashboardView(props) {
               )}
               {logic.positiveTotal > 0 ? (
                 <DonutChart data={logic.walletChart} total={logic.positiveTotal} centerLabel={logic.negativeWallets.length ? 'Tổng ví dương' : 'Tổng số dư ví'} onItemClick={setSelectedWalletDetail}
-                  renderDetail={wallet => <div className="px-1.5"><WalletAvailability wallet={wallet} /></div>} />
+                  renderDetail={wallet => <div className="px-1.5"><WalletAvailability showBalance={showBalance} wallet={wallet} /></div>} />
               ) : (
                 !logic.negativeWallets?.length && <DashboardChartEmpty label="Chưa có" />
               )}</>
@@ -727,7 +730,7 @@ export default function DashboardView(props) {
                         Khóa {wallet.locks.map((lock) => `${lock.name} ${utils.formatVND(lock.amount)}`).join(' · ')}
                       </p>
                     )}
-                    <WalletAvailability wallet={wallet} />
+                    <WalletAvailability showBalance={showBalance} wallet={wallet} />
                   </div>
                 ))}
               </div>
@@ -759,11 +762,11 @@ export default function DashboardView(props) {
                       {item.category.includes('Chuyển khoản') ? <ArrowRightLeft size={16} /> : item.type === 'INCOME' ? <ArrowUpRight size={16} /> : <ArrowDownLeft size={16} />}
                     </div>
                     <div className="min-w-0 break-words">
-                      <p className="text-[11px] font-black text-[#1B2559] uppercase break-words">{item.note || item.category}</p>
+                      <p className="text-[11px] font-black text-[#1B2559] uppercase break-words">{!showBalance && isSalary(item) ? item.category : item.note || item.category}</p>
                       <p className="text-[9px] font-bold text-gray-400 uppercase mt-0.5">{utils.formatDisplayDate(item.date)} - {item.category}</p>
                     </div>
                   </div>
-                  <span className={`text-right text-xs font-black whitespace-nowrap ${item.type === 'INCOME' ? 'text-[#05CD99]' : 'text-[#EE5D50]'}`}>{item.type === 'INCOME' ? '+' : '-'}{utils.formatVND(item.amount)}</span>
+                  <span className={`text-right text-xs font-black whitespace-nowrap ${item.type === 'INCOME' ? 'text-[#05CD99]' : 'text-[#EE5D50]'}`}>{item.type === 'INCOME' ? '+' : '-'}{shownMoney(showBalance || !isSalary(item), item.amount)}</span>
                 </div>
               ))
             )}

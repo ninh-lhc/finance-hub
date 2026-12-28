@@ -2,7 +2,7 @@ import { sortedCategories } from '../../logic/walletCategoryEntities.js';
 import { useId, useState } from 'react';
 import { Settings2, ChevronDown, House, HeartPulse, Monitor, ShoppingBag, Sparkles, Gift } from 'lucide-react';
 import utils from '../../utils/format.js';
-import { SIX_JARS, GIVING_AMOUNT, missingJarIdeas, suggestJarSettings } from '../../logic/sixJars.js';
+import { SIX_JARS, GIVING_AMOUNT, isChildCategory, missingJarIdeas, suggestJarSettings } from '../../logic/sixJars.js';
 
 const field = 'min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm';
 
@@ -138,11 +138,12 @@ function JarAdjustments({ plan }) {
   );
 }
 
-function BudgetOverview({ plan }) {
+function BudgetOverview({ plan, showBalance }) {
   const { flow, salaryPlan } = plan;
   const money = utils.formatVND;
-  const line = (label, value) => (
-    <div className="flex justify-between gap-4"><span>{label}</span><strong>{money(value)}</strong></div>
+  const salaryLine = (label, value) => line(label, value, showBalance);
+  const line = (label, value, visible = true) => (
+    <div className="flex justify-between gap-4"><span>{label}</span><strong>{visible ? money(value) : '••••'}</strong></div>
   );
   const groups = flow.payday ? [
     ['Nhận thêm trước lương', row => row.date < flow.payday],
@@ -174,9 +175,9 @@ function BudgetOverview({ plan }) {
       <div className="grid gap-6 pb-4 leading-relaxed md:grid-cols-2">
         <div className="space-y-2">
           {line('Dư đầu kỳ (ước tính)', flow.opening)}
-          {line('Lương thực nhận', flow.salary)}
-          {!!salaryPlan?.deferred && line('Giữ cho kỳ lương sau', -salaryPlan.deferred)}
-          {!!salaryPlan?.released && line('Mở khóa lương đã nhận trước', salaryPlan.released)}
+          {salaryLine('Lương thực nhận', flow.salary)}
+          {!!salaryPlan?.deferred && salaryLine('Giữ cho kỳ lương sau', -salaryPlan.deferred)}
+          {!!salaryPlan?.released && salaryLine('Mở khóa lương đã nhận trước', salaryPlan.released)}
           {groups.map(([label, test]) => {
             const rows = flow.receipts.filter(test);
             return receiptList(label, rows, rows.reduce((sum, row) => sum + Number(row.amount), 0));
@@ -198,9 +199,9 @@ function BudgetOverview({ plan }) {
           {line('Tổng còn lại trong 6 hũ', plan.remainingTotal)}
           {plan.walletParts?.map(([name, value]) => <div key={name}>{line(name + ' · sau khóa quỹ', value)}</div>)}
           {!!plan.held && plan.walletParts && line('Trừ tiền giữ hộ', -plan.held)}
-          {!!salaryPlan?.reserved && plan.walletParts && line('Trừ lương giữ cho kỳ sau', -salaryPlan.reserved)}
+          {!!salaryPlan?.reserved && plan.walletParts && salaryLine('Trừ lương giữ cho kỳ sau', -salaryPlan.reserved)}
           {line('Tiền khả dụng', plan.available)}
-          {!!salaryPlan?.reserved && !plan.walletParts && line('Lương giữ cho kỳ sau', salaryPlan.reserved)}
+          {!!salaryPlan?.reserved && !plan.walletParts && salaryLine('Lương giữ cho kỳ sau', salaryPlan.reserved)}
           {!!plan.held && !plan.walletParts && line('Đang giữ hộ', plan.held)}
           {line('Tiền khóa trong quỹ', plan.locked)}
           {line('Tổng số dư ví', plan.walletTotal)}
@@ -281,7 +282,7 @@ function CategorySpending({ assigned, transactions, onOpenTransaction }) {
   });
 }
 
-export default function SixJarsPanel({ settings, categories: expenseCategories, plan, onSave, transactions, onOpenTransaction }) {
+export default function SixJarsPanel({ showBalance = true, settings, categories: expenseCategories, plan, onSave, transactions, onOpenTransaction }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [suggestionVersion, setSuggestionVersion] = useState(0);
@@ -310,7 +311,7 @@ export default function SixJarsPanel({ settings, categories: expenseCategories, 
     if (!childCategory) return;
     const categoryJars = categories.flatMap((category, index) => {
       const jar = form.get(`category-${index}`);
-      return jar && category !== childCategory ? [[category, jar]] : [];
+      return jar && !isChildCategory(category, childCategory) ? [[category, jar]] : [];
     });
     const selected = new Set(form.getAll('new-category'));
     const additions = missingJarIdeas([...categories, childCategory]).flatMap(({ id, ideas }) =>
@@ -349,7 +350,9 @@ export default function SixJarsPanel({ settings, categories: expenseCategories, 
             Tự gán danh mục
           </button>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {categories.map((category, index) => (
+            {categories.map((category, index) => isChildCategory(category) ? (
+              <p key={category} className="text-sm">{category} · Chi cho con, ngoài 6 hũ</p>
+            ) : (
               <label key={category} className="grid gap-1 text-sm">{category}
                 <select key={suggestionVersion} className={field} name={`category-${index}`} defaultValue={assignments.get(category) || ''}>
                   <option value="">Chưa gán hũ</option>
@@ -386,7 +389,7 @@ export default function SixJarsPanel({ settings, categories: expenseCategories, 
       {!editing && settings && !plan && <p role="status" className="text-sm text-slate-600">Đang tải lịch sử chi tiêu…</p>}
       {!editing && settings && plan && (
         <>
-          <BudgetOverview plan={plan} />
+          <BudgetOverview plan={plan} showBalance={showBalance} />
           {!!plan.jarDifference && <p role="alert" className="text-sm expense-ink">Tổng còn lại trong 6 hũ lệch tiền khả dụng {utils.formatVND(Math.abs(plan.jarDifference))}.</p>}
           <p className="text-xs text-slate-600">Dư đầu tháng được chia ngay. Dành tối đa 500.000 đ cho Hiếu hỉ, phần còn lại chia theo tỷ lệ.</p>
           {plan.pool < GIVING_AMOUNT && <p role="status" className="text-sm expense-ink">Tháng này chỉ đủ dành {utils.formatVND(plan.pool)} cho Hiếu hỉ.</p>}
@@ -395,7 +398,7 @@ export default function SixJarsPanel({ settings, categories: expenseCategories, 
           <JarAdjustments plan={plan} />
           <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {plan.jars.map((jar) => {
-              const inJar = (category) => category !== config.childCategory && savedAssignments.get(category) === jar.id;
+              const inJar = (category) => !isChildCategory(category, config.childCategory) && savedAssignments.get(category) === jar.id;
               const assigned = [...savedAssignments.keys()].filter(inJar);
               return (
                 <JarCard key={jar.id} jar={jar} assigned={assigned}>

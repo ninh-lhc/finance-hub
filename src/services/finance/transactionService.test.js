@@ -17,20 +17,19 @@ vi.mock('firebase/firestore', () => ({
   increment: (amount) => ({ increment: amount }),
 }));
 
-it('calculates an edit from the current stored row when the editing device has an older amount', async () => {
-  const original = { type: 'EXPENSE', wallet: 'Cash', date: '2026-12-01', amount: 100 };
-  transaction.get.mockResolvedValue({ data: () => ({ ...original, amount: 120 }) });
-  await saveTransactionToFirestore({
-    getDocRef: (collection, id) => ({ collection, id }),
-    payload: { ...original, amount: 130 },
-    editingTransactionId: 'receipt',
-    originalTransaction: original,
-  });
-  expect(transaction.set).toHaveBeenCalledWith(
-    { collection: 'settings', id: 'general' },
-    { walletBalances: { Cash: { increment: -10 } } },
-    { merge: true },
-  );
+it('refuses stale edits before writing any balance or transaction', async () => {
+  const original = { id: 'salary', type: 'INCOME', category: 'Lương', wallet: 'Cash', date: '2026-12-01',
+    amount: 10000000, salaryPeriod: '2027-01', salaryUsage: { '2026-12': 0 } };
+  for (const change of [{ amount: 120 }, { salaryUsage: { '2026-12': 4000000 } }, { note: 'new' }]) {
+    vi.clearAllMocks();
+    transaction.get.mockResolvedValue({ data: () => ({ ...original, ...change }) });
+    await expect(saveTransactionToFirestore({
+      getDocRef: (collection, id) => ({ collection, id }),
+      payload: { ...original, note: 'edited' }, editingTransactionId: original.id, originalTransaction: original,
+    })).rejects.toMatchObject({ code: 'receipt-conflict' });
+    expect(transaction.set).not.toHaveBeenCalled();
+    expect(transaction.update).not.toHaveBeenCalled();
+  }
 });
 
 it('keeps a pre-reset fund link for reporting when correcting the recorded amount', async () => {

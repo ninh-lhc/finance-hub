@@ -317,3 +317,11 @@ it('separates pending receipts, principal and commission and explains total pers
     flow: { recovered: 200000, pending: 902595, receipts: [{ category: 'Hoa hồng', amount: 5485 }] },
   });
 });
+
+it('groups child aliases and a custom school category outside jars even with legacy assignments', () => {
+  const settings = { ...DEFAULT_JAR_SETTINGS, childCategory: 'Học phí bé',
+    categoryJars: [['Con Cái','needs'],['Học phí bé','tech']] };
+  const transactions = ['Con Cái','Chi cho con','Tiền cho con','Học phí bé'].map(name => expense(name,1000000));
+  const plan = buildSixJarPlan({ ...input, settings, transactions });
+  expect(plan).toMatchObject({childPaid:4000000,spent:0,unassigned:0});
+});

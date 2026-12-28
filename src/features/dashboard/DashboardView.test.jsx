@@ -116,3 +116,41 @@ it('shows the same four cards and advance totals on the dashboard and monthly al
   expect(report).toContain('Chi trung bình');
   expect(report).not.toContain('Ẩn số liệu');
 });
+
+it('reserves deficits from the largest free wallet without changing cash', () => {
+  for (const [debt, expected] of [[-300000,700000],[-1200000,0]]) {
+    const props = { selectedYear:2027, selectedMonth:0, annualSelectedMonth:'ALL', transactions:[],
+      annualTransactions:[], goals:[], wallets:['A','B'], walletBalances:{A:1000000,B:debt} };
+    const logic = deriveFinanceLogic(props);
+    expect(logic.spendableBal).toBe(1000000 + debt);
+    expect(logic.fullWalletList.map(w => w.spendable)).toEqual([expected,0]);
+    expect(logic.fullWalletList[0].cover).toBe(1000000 - expected);
+  }
+});
+
+it('includes August to December in January without adding them to annual totals', () => {
+  const income = {type:'INCOME',category:'Lương',amount:2500000,wallet:'Bank'};
+  const logic = deriveFinanceLogic({ selectedYear:2027,selectedMonth:0,annualSelectedMonth:'ALL',
+    annualTransactions:[],transactions:[],wallets:['Bank'],walletBalances:{Bank:0},goals:[],
+    chartBoundaryTransactions:[{...income,date:'2026-12-01'}] });
+  expect(logic.recentMonths.map(m=>m.month)).toEqual([7,8,9,10,11,0]);
+  expect(logic.recentMonths[4]).toMatchObject({year:2026,income:2500000});
+  expect(logic.yearSummary.every(m=>m.year===2027 && m.income===0)).toBe(true);
+});
+
+it('hides early salary in the reserve, recent rows and wallet detail until revealed', () => {
+  const transactions = [{ id:'future', date:'2027-01-21', category:'Lương', type:'INCOME', wallet:'Bank',
+    amount:9876543, salaryPeriod:'2027-02', salaryUsage:{'2027-01':1234567} }];
+  const props = { selectedYear:2027, selectedMonth:0, annualSelectedMonth:'ALL', transactions,
+    annualTransactions:transactions, wallets:['Bank'], walletBalances:{Bank:12000000}, goals:[] };
+  const logic = {...deriveFinanceLogic(props),isCurrentMonthView:true};
+  const render = show => renderToStaticMarkup(<DashboardView {...props} logic={logic} initialShowBalance={show}
+    selectedWalletDetail="Bank" onAdjustSalary={()=>{}} />);
+  const hidden = render(false);
+  const visible = render(true);
+  for (const value of ['9.876.543','1.234.567','8.641.976','Sử dụng thêm']) {
+    expect(hidden.includes(value), value).toBe(false);
+    expect(visible).toContain(value);
+  }
+  expect(hidden).toContain('Lương nhận trước');
+});

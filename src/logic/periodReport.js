@@ -214,7 +214,7 @@ export function buildPeriodReport({
     monthCount,
     averagePerDay: summary.expense / dayCount,
     averageMonthlyExpense: summary.expense / monthCount,
-    savingsRate: summary.income > 0 ? summary.surplus / summary.income : 0,
+    savingsRate: summary.income > 0 ? summary.surplus / summary.income : null,
     monthly,
     maxMonthly: Math.max(...monthly.map((month) => Math.max(month.income, month.expense)), 1),
     expenseCategories,
