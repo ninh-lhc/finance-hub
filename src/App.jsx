@@ -1242,6 +1242,8 @@ function Ledger({user}) {
 
          {activeTab === 'report' && (
             <ReportView
+              logic={logic}
+              monthComparison={monthComparison}
               advanceActions={{
                 receive: openAdvanceReceipt, settle: settleAdvance, saving: isSavingTransaction,
                 categories: categories.EXPENSE, current: new Map(financeContext?.advances().map(a => [a.transaction.id, a.remaining])),

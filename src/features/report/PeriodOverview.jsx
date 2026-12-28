@@ -1,3 +1,4 @@
+import MonthlySummary from '../dashboard/MonthlySummary.jsx';
 import { useState } from 'react';
 import {
   Baby, Banknote, Briefcase, Car, Gift, GraduationCap, Heart, Home,
@@ -390,6 +391,7 @@ function Legend({ items }) {
 }
 
 export default function PeriodOverview({
+  logic, monthComparison,
   transactions,
   wallets = [],
   selectedYear,
@@ -424,6 +426,7 @@ export default function PeriodOverview({
       ? { from: customFrom <= customTo ? customFrom : customTo, to: customFrom <= customTo ? customTo : customFrom }
       : { from: yearStart, to: yearEnd };
 
+  const showMonthlySummary = logic && filter.wallet === 'ALL' && range.from === monthStart && range.to === monthEnd;
   const seenWallets = (transactions || []).map((transaction) => transaction.linkedWallet || transaction.wallet).filter(Boolean);
   const walletOptions = [...new Set([...(wallets || []), ...seenWallets])];
   const period = buildPeriodReport({
@@ -475,12 +478,23 @@ export default function PeriodOverview({
         <div className="bg-white rounded-2xl border border-slate-100 py-16 text-center text-sm text-slate-400">Đang tổng hợp kỳ này...</div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <StatCard label="Thu nhập cá nhân" value={utils.formatVND(period.income)} detail={`${period.incomeCount} khoản thu`} toneClass="tone-income" />
-            <StatCard label="Chi tiêu cá nhân" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
-            <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={`Tỷ lệ tiết kiệm ${(period.savingsRate * 100).toFixed(1)}%`} toneClass="tone-surplus" />
-            <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
-          </div>
+          {showMonthlySummary ? (
+            <>
+              <MonthlySummary logic={logic} monthComparison={monthComparison} />
+              <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-100 bg-white p-4 text-sm text-slate-600 sm:grid-cols-3">
+                <span>{period.incomeCount} khoản thu</span>
+                <span>Chi trung bình {utils.formatVND(period.averagePerDay)} / ngày</span>
+                <span>Tỷ lệ tiết kiệm {(period.savingsRate * 100).toFixed(1)}%</span>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <StatCard label="Thu nhập cá nhân" value={utils.formatVND(period.income)} detail={`${period.incomeCount} khoản thu`} toneClass="tone-income" />
+              <StatCard label="Chi tiêu cá nhân" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
+              <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={`Tỷ lệ tiết kiệm ${(period.savingsRate * 100).toFixed(1)}%`} toneClass="tone-surplus" />
+              <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
+            </div>
+          )}
           {period.salaryBreakdown && Object.values(period.salaryBreakdown).some(Boolean) && (
             <section className="bg-white rounded-2xl border border-slate-100 p-5">
               <dl className="grid gap-3 sm:grid-cols-3">
@@ -498,7 +512,7 @@ export default function PeriodOverview({
               <p className="mt-3 text-xs text-slate-500">Thu nhập tính theo ngày nhận lương. Phần giữ lại được đưa vào ngân sách khi đến kỳ hoặc khi bạn chọn dùng trước.</p>
             </section>
           )}
-          <SalaryNotes picture={period.picture} hideAdvances />
+          {!showMonthlySummary && <SalaryNotes picture={period.picture} hideAdvances />}
           <FlowDetails advanceActions={advanceActions} picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
 
           {afterStats}

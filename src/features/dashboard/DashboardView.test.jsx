@@ -1,3 +1,4 @@
+import PeriodOverview from '../report/PeriodOverview.jsx';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import DashboardView from './DashboardView.jsx';
@@ -22,13 +23,13 @@ it('keeps the dashboard layout and masks only the overview figures except availa
   }
   expect(summary).not.toContain('951.009');
   expect(render(true)).toContain('951.009');
-  expect(render(true)).toContain('Ẩn số liệu tổng quan');
+  expect(render(true)).toContain('Ẩn số liệu');
   const loading = renderToStaticMarkup(<DashboardView {...props} logic={{...logic, closingReady:false}} />);
   expect(loading).toContain('Đang đối chiếu');
   expect(loading).not.toContain('3.793.991');
   expect(summary).not.toContain('9.731.266');
   expect(hidden).toContain('1.234.567');
-  expect(hidden).toContain('Hiện số liệu tổng quan');
+  expect(hidden).toContain('Hiện số liệu');
 });
 
 it('uses only flexible spending for advice while keeping monthly expenses intact', () => {
@@ -90,4 +91,28 @@ it('keeps gross balances and shows money available per wallet in both views', ()
       expect(hidden).not.toContain(amount);
     }
   }
+});
+
+it('shows the same four cards and advance totals on the dashboard and monthly all-wallet report', () => {
+  const transactions = [
+    ['INCOME', 'Lương', 16617244], ['EXPENSE', 'Thiết bị', 11913777],
+    ['EXPENSE', 'Chi hộ', 951009], ['INCOME', 'Thu hộ', 9650000],
+  ].map(([type, category, amount], id) => ({ type, category, amount, id: String(id), date: '2026-12-10', wallet: 'Bank' }));
+  const props = { selectedYear: 2026, selectedMonth: 11, transactions, annualTransactions: transactions,
+    goals: [], wallets: ['Bank'], walletBalances: { Bank: 13443991 }, annualSelectedMonth: 'ALL' };
+  const logic = deriveFinanceLogic(props);
+  const dashboard = renderToStaticMarkup(<DashboardView {...props} logic={logic} initialShowBalance />);
+  const report = renderToStaticMarkup(<PeriodOverview {...props} logic={logic} ready />);
+  for (const html of [dashboard, report]) {
+    let index = -1;
+    for (const value of ['Khả dụng chi tiêu', '3.793.991', 'Thu tháng này', '16.617.244',
+      'Chi tháng này', '11.913.777', 'Chênh lệch thu chi', '4.703.467', 'Chi hộ trong kỳ', '951.009', 'Đang giữ hộ']) {
+      const next = html.indexOf(value, index + 1);
+      expect(next, value).toBeGreaterThan(index);
+      index = next;
+    }
+  }
+  expect(report).not.toContain('Chi trung bình / tháng');
+  expect(report).toContain('Chi trung bình');
+  expect(report).not.toContain('Ẩn số liệu');
 });
