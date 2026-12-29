@@ -127,21 +127,22 @@ function AdvanceRow({ item, onOpen, onMatchReimbursement, advanceActions }) {
 
 export default function FlowDetails({ picture, flow, advanceActions, onOpen, onMatchReimbursement }) {
   if (!picture || !flow) return null;
-  const hasHelped = picture.held || picture.collected || picture.returned || picture.outstandingAdvances || picture.helped > 0 || picture.reimbursement > 0;
+  const hasHelped = flow.separateReceipts.length || flow.helped.length || picture.commission || picture.held || picture.collected || picture.returned || picture.outstandingAdvances || picture.helped > 0 || picture.reimbursement > 0;
   const hasFund = picture.outstandingBorrow > 0 || picture.fundBorrow > 0 || picture.repaid > 0
-    || flow.transfers.length > 0 || flow.spends.length > 0;
+    || flow.repayments.length > 0 || flow.transfers.length > 0 || flow.spends.length > 0;
   if (!hasHelped && !hasFund) return null;
 
   const owed = picture.outstandingBorrow ?? Math.max(0, picture.fundBorrow - picture.repaid);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-stretch">
-      <section className="lg:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 min-w-0">
+    <div className={hasHelped && hasFund ? "grid grid-cols-1 lg:grid-cols-5 gap-4 items-stretch" : ""}>
+      {!!hasHelped && <section className="lg:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 min-w-0">
         <h3 className="text-base font-semibold text-[#1B2559] mb-4">Chi hộ và thu hộ</h3>
         {!!(picture.collected || picture.returned || picture.held) && <p className="mb-3 text-sm">
           Thu hộ {utils.formatVND(picture.collected)} · Đã giao lại {utils.formatVND(picture.returned)} · {picture.held < 0 ? 'Trả vượt tiền thu hộ' : 'Đang giữ hộ'} (tất cả ví) {utils.formatVND(Math.abs(picture.held))}
         </p>}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+          {!!picture.commission && <MiniStat label="Hoa hồng" value={utils.formatVND(picture.commission)} />}
           <MiniStat label="Chi hộ trong kỳ" value={utils.formatVND(picture.helped)} />
           <MiniStat label="Đã thu gốc trong kỳ" value={utils.formatVND(picture.matched)} />
           <MiniStat label="Còn phải thu cuối kỳ · tất cả ví" value={utils.formatVND(picture.outstandingAdvances)} />
@@ -165,9 +166,9 @@ export default function FlowDetails({ picture, flow, advanceActions, onOpen, onM
           ))}
         </div>
         {!flow.helped.length && <p className="text-sm text-slate-500">Không phát sinh chi hộ trong kỳ này.</p>}
-      </section>
+      </section>}
 
-      <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 min-w-0">
+      {hasFund && <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 min-w-0">
         <h3 className="text-base font-semibold text-[#1B2559] mb-4">Quỹ khẩn cấp</h3>
         <div className="grid grid-cols-2 gap-3 mb-4">
           <MiniStat label="Đã mượn" value={utils.formatVND(picture.fundBorrow)} />
@@ -214,7 +215,7 @@ export default function FlowDetails({ picture, flow, advanceActions, onOpen, onM
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

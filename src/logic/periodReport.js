@@ -1,6 +1,7 @@
 import { isSalary, salaryBudget, salaryForMonth } from './salaryPeriods.js';
 import { refundLedger } from './personalRefunds.js';
 import {
+  annualAverageMonths,
   expenseByCategory,
   isCountedExpense,
   isCountedIncome,
@@ -158,6 +159,8 @@ export function buildPeriodReport({
     };
   });
   const monthCount = Math.max(months.length, 1);
+  const averageMonths = monthCount === 12 && range.from === year + '-01-01' && range.to === year + '-12-31'
+    ? annualAverageMonths(year) : monthCount;
   const dayCount = inclusiveDayCount(range.from, range.to);
   const flow = listFlowItems(period, goals, context, range.to);
   const personalExpenses = period.filter((transaction) => isSalaryExpense(transaction, goals));
@@ -196,11 +199,28 @@ export function buildPeriodReport({
   };
 
 
+  // Group the same net entries used for drill-down, so refunds stay on the purchase.
+  const intervals = [];
+  if (months.length === 1) {
+    const last = Number(range.to.slice(-2));
+    for (let day = Number(range.from.slice(-2)); day <= last; day += 7) {
+      const end = Math.min(last, day + 6);
+      const total = rows => rows.reduce((sum, row) => {
+        const d = Number(row.date.slice(8, 10));
+        return sum + (d >= day && d <= end ? row.amount : 0);
+      }, 0);
+      const income = total(incomeRows);
+      const expense = total(expenseRows);
+      intervals.push({ label: day === end ? String(day) : day + '–' + end, income, expense, surplus: income - expense });
+    }
+  }
   const topExpenses = expenseRows
     .sort((left, right) => right.amount - left.amount || right.date.localeCompare(left.date))
     .slice(0, TOP_EXPENSE_LIMIT);
 
   return {
+    intervals,
+    expenseCount: expenseRows.length,
     salaryBreakdown,
     from: range.from,
     to: range.to,
@@ -213,7 +233,8 @@ export function buildPeriodReport({
     dayCount,
     monthCount,
     averagePerDay: summary.expense / dayCount,
-    averageMonthlyExpense: summary.expense / monthCount,
+    averageMonths,
+    averageMonthlyExpense: summary.expense / averageMonths,
     savingsRate: summary.income > 0 ? summary.surplus / summary.income : null,
     monthly,
     maxMonthly: Math.max(...monthly.map((month) => Math.max(month.income, month.expense)), 1),

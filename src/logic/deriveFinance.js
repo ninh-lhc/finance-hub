@@ -2,7 +2,7 @@ import { salaryBudget } from './salaryPeriods.js';
 import { isChildCategory, normalizeCategory } from './sixJars.js';
 import utils from '../utils/format.js';
 import { CHART_COLORS } from '../constants/theme.js';
-import { filterByYearMonth, previousPeriod } from './monthComparison.js';
+import { annualAverageMonths, filterByYearMonth, previousPeriod } from './monthComparison.js';
 import { heldByWalletAt, personalIncomeEntry, buildSalaryPicture, isSalaryExpense, repaymentTotal, unpaidFundOffers, unpaidTransferDebt } from './salaryPicture.js';
 import { locksForWallet } from './planningEntities.js';
 
@@ -314,9 +314,7 @@ export const deriveFinanceLogic = ({
   });
 
   const yearlyTotalExpense = yearSummary.reduce((s, m) => s + m.expense, 0);
-  let activeMonths = 12;
-  if (selectedYear === currentRealDate.getFullYear()) activeMonths = Math.max(1, currentRealDate.getMonth() + 1);
-  else if (selectedYear > currentRealDate.getFullYear()) activeMonths = 1;
+  const activeMonths = annualAverageMonths(selectedYear, currentRealDate);
   const avgMonthlyExpense = yearlyTotalExpense / activeMonths;
 
   const annualScopeData = annualTransactions.filter(t => {
@@ -365,7 +363,7 @@ export const deriveFinanceLogic = ({
     weeklyExpenses, maxWeeklyExpense, weekInsight, topWallet, getCategoryColor, getWalletColor,
     totalGoalsAmount, held, salaryPlan, redistributed, spendableBal, isCurrentMonthView,
     salaryPicture,
-    annualData: { scopeIncome, scopeExpense, scopeSurplus, scopeInitialBalance, scopeExpenseChart, avgMonthlyExpense, scopeTransactions: annualScopeData, picture: scopePicture }
+    annualData: { scopeIncome, scopeExpense, scopeSurplus, scopeInitialBalance, scopeExpenseChart, avgMonthlyExpense, activeMonths, scopeTransactions: annualScopeData, picture: scopePicture }
   };
 };
 
@@ -376,15 +374,15 @@ export const deriveTransactionView = ({
   filterWallet,
   filterCategory,
 }) => {
+  const searchStr = normalizeCategory(searchQuery.trim());
+  const searchNum = /^[0-9.,\s₫]+$/.test(searchQuery) ? searchQuery.replace(/[^0-9]/g, '') : '';
   const filteredTransactions = transactions.filter(t => {
-      const searchStr = searchQuery.toLowerCase();
-      const searchNum = searchStr.replace(/[^0-9]/g, '');
-      const matchSearch = (t.note || "").toLowerCase().includes(searchStr) ||
-                          (t.category || "").toLowerCase().includes(searchStr) ||
+      const matchSearch = normalizeCategory(t.note || '').includes(searchStr) ||
+                          normalizeCategory(t.category || '').includes(searchStr) ||
                           (searchNum.length > 0 && String(t.amount).includes(searchNum));
 
       const matchType = filterType === 'ALL' || t.type === filterType;
-      const matchWallet = filterWallet === 'ALL' || t.wallet === filterWallet || t.linkedWallet === filterWallet;
+      const matchWallet = filterWallet === 'ALL' || (t.linkedWallet || t.wallet) === filterWallet;
       const matchCat = filterCategory === 'ALL' || t.category === filterCategory;
       return matchSearch && matchType && matchWallet && matchCat;
   }).sort((a,b) => {

@@ -95,7 +95,6 @@ function SummaryCard({ label, amount, amountClass, previousDelta, samePeriodDelt
 }
 
 export default function ReportView({
-  logic, monthComparison,
   context,
   report,
   transactions,
@@ -178,8 +177,6 @@ export default function ReportView({
       </div>
 
       <PeriodOverview
-        logic={logic}
-        monthComparison={monthComparison}
         key={selectedYear * 12 + selectedMonth}
         transactions={yearTransactions}
         history={history}

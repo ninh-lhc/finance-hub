@@ -18,10 +18,10 @@ function deltaPhrase(delta, compact = false) {
   return compact ? `${sign}${rounded}%` : `${sign}${rounded}% · ${amountText} so với tháng trước`;
 }
 
-function ColorStat({ tone, label, shortLabel, amount, compact, detail, shortDetail, icon, onClick }) {
+export function ColorStat({ tone, label, shortLabel, amount, compact, detail, shortDetail, icon, onClick }) {
   const Card = onClick ? 'button' : 'div';
   return (
-    <Card type={onClick ? "button" : undefined} onClick={onClick} className={`relative overflow-hidden rounded-2xl p-3 sm:p-4 min-h-[112px] text-left text-white min-w-0 shadow-sm ${tone}`}>
+    <Card type={onClick ? "button" : undefined} onClick={onClick} className={`relative overflow-hidden rounded-2xl p-3 sm:p-4 min-h-[112px] tabular-nums text-left text-white min-w-0 shadow-sm ${tone}`}>
       <span className="absolute -right-4 -top-6 h-20 w-20 rounded-full bg-white/15" />
       <span className="relative flex items-start justify-between gap-2">
         <span className="text-[13px] font-semibold leading-5 text-white">

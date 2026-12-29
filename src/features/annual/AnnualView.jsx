@@ -116,14 +116,14 @@ export default function AnnualView(props) {
                              <div className="h-full rounded-full bg-white" style={{ width: `${utils.calculateProgress(logic.annualData.scopeExpense, logic.annualData.scopeIncome)}%` }} />
                            </div>
                         </div>
-                        <div className="tone-surplus rounded-2xl shadow-sm p-5 min-w-0 text-white">
+                        <div className="bg-[#E3940A] rounded-2xl shadow-sm p-5 min-w-0 text-white">
                            <p className="text-sm text-white">Chênh lệch thu chi</p>
                            <h3 className="text-2xl font-semibold text-white break-words tabular-nums mt-2">{utils.formatVND(logic.annualData.scopeSurplus)}</h3>
                            {previousYearReady && (
                              <p className="mt-2"><DeltaLabel light delta={buildAmountDelta(logic.annualData.scopeSurplus, previousScope.surplus)} prefix={deltaPrefix} /></p>
                            )}
                            <div className="mt-3 pt-3 border-t border-white/25 flex flex-col gap-1 sm:flex-row sm:justify-between sm:items-center">
-                               <p className="text-xs text-white">Tiết kiệm {logic.annualData.scopeIncome > 0 ? (logic.annualData.scopeSurplus/logic.annualData.scopeIncome*100).toFixed(0) : 0}%</p>
+                               <p className="text-xs text-white">{utils.savingsText(logic.annualData.scopeIncome > 0 ? logic.annualData.scopeSurplus / logic.annualData.scopeIncome : null)}</p>
                                <p className="text-xs text-white">Gốc đầu kỳ {utils.formatVND(logic.annualData.scopeInitialBalance)}</p>
                            </div>
                         </div>
@@ -136,13 +136,13 @@ export default function AnnualView(props) {
                           onClick={() => peak.index >= 0 && selectMonth(peak.index)}
                           className="tone-expense rounded-2xl shadow-sm p-5 text-left text-white"
                         >
-                          <p className="text-sm text-white">Tháng chi nhiều nhất</p>
+                          <p className="text-sm text-white">Tháng chi nhiều nhất năm {selectedYear}</p>
                           <p className="text-2xl font-semibold text-white mt-2">
                             {peak.expense > 0 ? `T${peak.index + 1} · ${utils.formatVND(peak.expense)}` : 'Chưa có khoản chi'}
                           </p>
                         </button>
                         <div className="tone-average rounded-2xl shadow-sm p-5 text-white">
-                          <p className="text-sm text-white">Trung bình tháng</p>
+                          <p className="text-sm text-white">Chi bình quân năm {selectedYear} · {logic.annualData.activeMonths} tháng</p>
                           <p className="text-2xl font-semibold text-white mt-2 tabular-nums">{utils.formatVND(logic.annualData.avgMonthlyExpense)}</p>
                         </div>
                      </div>

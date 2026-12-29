@@ -1,4 +1,4 @@
-import MonthlySummary from '../dashboard/MonthlySummary.jsx';
+import FlowSummary from '../dashboard/FlowSummary.jsx';
 import { useState } from 'react';
 import {
   Baby, Banknote, Briefcase, Car, Gift, GraduationCap, Heart, Home,
@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import utils from '../../utils/format.js';
 import { CHART_COLORS } from '../../constants/theme.js';
-import SalaryNotes from '../dashboard/SalaryNotes.jsx';
 import FlowDetails from './FlowDetails.jsx';
 import { buildPeriodReport } from '../../logic/periodReport.js';
 
@@ -89,13 +88,34 @@ function Mark({ name, color }) {
   );
 }
 
-function StatCard({ label, value, detail, toneClass }) {
+function IntervalTable({ rows }) {
+  const peak = Math.max(1, ...rows.map(row => row.expense));
   return (
-    <div className={`rounded-2xl shadow-sm p-5 min-w-0 text-white ${toneClass}`}>
-      <p className="text-sm text-white">{label}</p>
-      <p className="text-2xl font-semibold mt-2 break-words tabular-nums">{value}</p>
-      <p className="text-xs text-white mt-2">{detail}</p>
-    </div>
+    <section className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-6">
+      <h3 className="text-base font-bold mb-3">Thu chi theo từng đợt 7 ngày</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-right text-sm tabular-nums whitespace-nowrap">
+          <thead className="text-slate-500 text-xs"><tr>
+            <th className="text-left py-2">Ngày</th><th>Thu</th><th>Chi</th><th>Chênh lệch</th>
+          </tr></thead>
+          <tbody>{rows.map(row => (
+            <tr className="border-t border-slate-100" key={row.label}>
+              <th className="text-left py-3 pr-3">{row.label}</th>
+              <td className="pl-3 text-[#157A45]">{utils.formatVND(row.income)}</td>
+              <td className="pl-3 expense-ink text-red-700">
+                <span className="inline-flex items-center justify-end gap-3">
+                  <span className="hidden sm:flex w-24 rounded-full h-1.5 bg-slate-100 justify-end">
+                    <span className="rounded-full bg-rose-400" style={{width: row.expense / peak * 100 + '%'}} />
+                  </span>
+                  {utils.formatVND(row.expense)}
+                </span>
+              </td>
+              <td className="pl-3 font-bold">{utils.formatVND(row.surplus)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -391,7 +411,6 @@ function Legend({ items }) {
 }
 
 export default function PeriodOverview({
-  logic, monthComparison,
   transactions,
   wallets = [],
   selectedYear,
@@ -414,6 +433,10 @@ export default function PeriodOverview({
   });
   const [picked, setPicked] = useState(null);
 
+  const updateFilter = change => {
+    setPicked(null);
+    setFilter(change);
+  };
   const yearStart = `${selectedYear}-01-01`;
   const yearEnd = `${selectedYear}-12-31`;
   const monthStart = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-01`;
@@ -426,7 +449,7 @@ export default function PeriodOverview({
       ? { from: customFrom <= customTo ? customFrom : customTo, to: customFrom <= customTo ? customTo : customFrom }
       : { from: yearStart, to: yearEnd };
 
-  const showMonthlySummary = logic && filter.wallet === 'ALL' && range.from === monthStart && range.to === monthEnd;
+  const monthly = range.from === monthStart && range.to === monthEnd;
   const seenWallets = (transactions || []).map((transaction) => transaction.linkedWallet || transaction.wallet).filter(Boolean);
   const walletOptions = [...new Set([...(wallets || []), ...seenWallets])];
   const period = buildPeriodReport({
@@ -440,18 +463,16 @@ export default function PeriodOverview({
     reimbursementLinks,
   });
 
-  const savingsText = period.savingsRate == null ? 'Không có thu nhập trong kỳ'
-    : 'Tỷ lệ tiết kiệm ' + (period.savingsRate * 100).toFixed(1).replace('.', ',') + '%';
   const fieldClass = 'h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-emerald-500';
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[1.1fr_1fr_1fr_1fr] gap-3">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.1fr_1fr_1fr_1fr] gap-3">
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Khoảng thời gian
           <select
             value={filter.preset}
-            onChange={(event) => setFilter((current) => ({ ...current, preset: event.target.value, from: range.from, to: range.to }))}
+            onChange={(event) => updateFilter((current) => ({ ...current, preset: event.target.value, from: range.from, to: range.to }))}
             className={fieldClass}
           >
             <option value="year">Cả năm {selectedYear}</option>
@@ -461,15 +482,15 @@ export default function PeriodOverview({
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Từ ngày
-          <input type="date" min={yearStart} max={yearEnd} value={range.from} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: event.target.value, to: range.to }))} className={fieldClass} />
+          <input type="date" min={yearStart} max={yearEnd} value={range.from} onChange={(event) => updateFilter((current) => ({ ...current, preset: 'custom', from: event.target.value, to: range.to }))} className={fieldClass} />
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Đến ngày
-          <input type="date" min={yearStart} max={yearEnd} value={range.to} onChange={(event) => setFilter((current) => ({ ...current, preset: 'custom', from: range.from, to: event.target.value }))} className={fieldClass} />
+          <input type="date" min={yearStart} max={yearEnd} value={range.to} onChange={(event) => updateFilter((current) => ({ ...current, preset: 'custom', from: range.from, to: event.target.value }))} className={fieldClass} />
         </label>
         <label className="text-xs text-slate-500 flex flex-col gap-1.5">
           Ví
-          <select value={filter.wallet} onChange={(event) => setFilter((current) => ({ ...current, wallet: event.target.value }))} className={fieldClass}>
+          <select value={filter.wallet} onChange={(event) => updateFilter((current) => ({ ...current, wallet: event.target.value }))} className={fieldClass}>
             <option value="ALL">Tất cả ví</option>
             {walletOptions.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
@@ -480,26 +501,21 @@ export default function PeriodOverview({
         <div className="bg-white rounded-2xl border border-slate-100 py-16 text-center text-sm text-slate-400">Đang tổng hợp kỳ này...</div>
       ) : (
         <>
-          {showMonthlySummary ? (
-            <>
-              <MonthlySummary logic={logic} monthComparison={monthComparison} />
-              <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-100 bg-white p-4 text-sm text-slate-600 sm:grid-cols-3">
-                <span>{period.incomeCount} khoản thu</span>
-                <span>Chi trung bình {utils.formatVND(period.averagePerDay)} / ngày</span>
-                <span>{savingsText}</span>
-              </div>
-            </>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              <StatCard label="Thu nhập cá nhân" value={utils.formatVND(period.income)} detail={`${period.incomeCount} khoản thu`} toneClass="tone-income" />
-              <StatCard label="Chi tiêu cá nhân" value={utils.formatVND(period.expense)} detail={`Trung bình ${utils.formatVND(period.averagePerDay)} / ngày`} toneClass="tone-expense" />
-              <StatCard label="Chênh lệch" value={utils.formatVND(period.surplus)} detail={savingsText} toneClass="tone-surplus" />
-              <StatCard label="Chi trung bình / tháng" value={utils.formatVND(period.averageMonthlyExpense)} detail={`${utils.formatDisplayDate(period.from)} – ${utils.formatDisplayDate(period.to)} (${period.dayCount} ngày)`} toneClass="tone-average" />
-            </div>
-          )}
+          <FlowSummary totals={period} monthly={monthly} details={[
+            period.incomeCount + ' khoản thu',
+            period.expenseCount + ' khoản chi',
+            utils.savingsText(period.savingsRate),
+          ]} />
+          <div className="flex flex-wrap justify-between gap-2 px-1 text-sm text-slate-600">
+            <span>{utils.formatDisplayDate(period.from)} – {utils.formatDisplayDate(period.to)} · {period.dayCount} ngày · {filter.wallet === 'ALL' ? 'Tất cả ví' : filter.wallet}</span>
+            <span>Chi trung bình <strong>{utils.formatVND(period.averagePerDay)}</strong> / ngày
+              {period.monthCount > 1 && <> · <strong>{utils.formatVND(period.averageMonthlyExpense)}</strong> / tháng ({period.averageMonths} tháng)</>}
+            </span>
+          </div>
           {period.salaryBreakdown && Object.values(period.salaryBreakdown).some(Boolean) && (
-            <section className="bg-white rounded-2xl border border-slate-100 p-5">
-              <dl className="grid gap-3 sm:grid-cols-3">
+            <details className="bg-white rounded-2xl border border-slate-100 p-5">
+              <summary className="cursor-pointer font-semibold">Đối chiếu lương thực nhận, kỳ lương và ngân sách</summary>
+              <dl className="mt-3 grid gap-3 sm:grid-cols-3">
                 {[
                   ['Lương thực nhận', period.salaryBreakdown.received],
                   ['Lương theo kỳ', period.salaryBreakdown.byPeriod],
@@ -512,12 +528,11 @@ export default function PeriodOverview({
                 ))}
               </dl>
               <p className="mt-3 text-xs text-slate-500">Thu nhập tính theo ngày nhận lương. Phần giữ lại được đưa vào ngân sách khi đến kỳ hoặc khi bạn chọn dùng trước.</p>
-            </section>
+            </details>
           )}
-          {!showMonthlySummary && <SalaryNotes picture={period.picture} hideAdvances />}
-          <FlowDetails advanceActions={advanceActions} picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
 
           {afterStats}
+          {period.monthCount === 1 ? <IntervalTable rows={period.intervals} /> : <>
 
           <section className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
             <h3 className="text-base font-semibold text-slate-800 mb-2">Thu chi theo tháng</h3>
@@ -531,6 +546,8 @@ export default function PeriodOverview({
             <Legend items={period.trends.map((trend, index) => ({ label: trend.name, color: CHART_COLORS[index % CHART_COLORS.length] }))} />
           </section>
 
+          </>}
+          <FlowDetails advanceActions={advanceActions} picture={period.picture} flow={period.flow} onOpen={handleEditTransaction} onMatchReimbursement={onMatchReimbursement} />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
             <ShareList
               title="Chi theo danh mục"

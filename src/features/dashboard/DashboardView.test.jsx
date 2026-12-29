@@ -93,7 +93,7 @@ it('keeps gross balances and shows money available per wallet in both views', ()
   }
 });
 
-it('shows the same four cards and advance totals on the dashboard and monthly all-wallet report', () => {
+it('shows consistent personal totals and distinct balance details on the dashboard and monthly all-wallet report', () => {
   const transactions = [
     ['INCOME', 'Lương', 16617244], ['EXPENSE', 'Thiết bị', 11913777],
     ['EXPENSE', 'Chi hộ', 951009], ['INCOME', 'Thu hộ', 9650000],
@@ -105,13 +105,17 @@ it('shows the same four cards and advance totals on the dashboard and monthly al
   const report = renderToStaticMarkup(<PeriodOverview {...props} logic={logic} ready />);
   for (const html of [dashboard, report]) {
     let index = -1;
-    for (const value of ['Khả dụng chi tiêu', '3.793.991', 'Thu tháng này', '16.617.244',
-      'Chi tháng này', '11.913.777', 'Chênh lệch thu chi', '4.703.467', 'Chi hộ trong kỳ', '951.009', 'Đang giữ hộ']) {
+    for (const value of ['Thu tháng này', '16.617.244',
+      'Chi tháng này', '11.913.777', 'Chênh lệch thu chi', '4.703.467', 'Chi hộ trong kỳ', '951.009']) {
       const next = html.indexOf(value, index + 1);
       expect(next, value).toBeGreaterThan(index);
       index = next;
     }
   }
+  expect(dashboard).toContain('3.793.991');
+  expect(report).not.toContain('Khả dụng chi tiêu');
+  expect(report).toContain('Đang giữ hộ');
+  expect(report).toContain('Thu chi theo từng đợt 7 ngày');
   expect(report).not.toContain('Chi trung bình / tháng');
   expect(report).toContain('Chi trung bình');
   expect(report).not.toContain('Ẩn số liệu');

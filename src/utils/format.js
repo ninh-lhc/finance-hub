@@ -1,4 +1,6 @@
 const utils = {
+  savingsText: rate => rate == null ? 'Không có thu nhập trong kỳ'
+    : 'Tỷ lệ tiết kiệm ' + (rate * 100).toFixed(1).replace('.', ',') + '%',
   formatVND: (amount) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount || 0),
   getRelativeYears: (centerYear) => Array.from({ length: 5 }, (_, i) => centerYear - 2 + i),
   calculateProgress: (current, target) => (target > 0 ? Math.min((current / target) * 100, 100) : 0),

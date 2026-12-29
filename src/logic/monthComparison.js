@@ -51,6 +51,11 @@ export function summarizeCounted(transactions) {
   return { income, expense, surplus: income - expense };
 }
 
+export function annualAverageMonths(year, now = new Date()) {
+  if (year === now.getFullYear()) return now.getMonth() + 1;
+  return year > now.getFullYear() ? 1 : 12;
+}
+
 export function buildAmountDelta(current, previous) {
   const amount = current - previous;
   if (!previous) {
@@ -60,7 +65,7 @@ export function buildAmountDelta(current, previous) {
       direction: current > 0 ? 'up' : current < 0 ? 'down' : 'flat',
     };
   }
-  const percent = (amount / previous) * 100;
+  const percent = (amount / Math.abs(previous)) * 100;
   return {
     amount,
     percent,
